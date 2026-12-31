@@ -1,0 +1,38 @@
+# Reference material: your own examples stay on your computer. Only the empty folders and their notes are shared.
+/video-examples/**
+!/video-examples/*/
+!/video-examples/READ ME.txt
+!/video-examples/*/.gitkeep
+/model-examples/**
+!/model-examples/READ ME.txt
+!/model-examples/.gitkeep
+/head-references/**
+!/head-references/.gitkeep
+
+# Characters you make, with their pictures, films, chats and restore points
+/characters/**
+!/characters/.gitkeep
+
+# What the app keeps for itself
+/muse/.cache/
+/muse/.window/
+/muse/.working
+/muse/*.lnk
+/muse/models/
+/muse/base/masks_check.png
+__pycache__/
+*.pyc
+*.log
+*.blend
+*.blend1
+*.fbx
+*.gguf
+/Muse model/
+*.tmp
+*.n
+
+# Never share these
+.env
+*.pem
+*.key
+.claude/

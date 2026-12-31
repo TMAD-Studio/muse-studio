@@ -1,0 +1,23 @@
+Video examples for Muse
+=======================
+
+Put videos here and Muse uses them by itself, for every character.
+
+  look       outfits, bodies, faces, hair, details
+  movement   animation and physics: walks, gestures, how hair and cloth swing
+
+Name them by what they show. Muse chooses by the name:
+  leather belt with pouches.mp4
+  long coat in the wind.mp4
+
+Only a part of a video? Put the seconds at the end of the name:
+  slow walk 3-7s.mp4          uses second 3 to 7
+Without seconds: of a long movement video Muse takes the 4 seconds with the most movement.
+
+Only for one character? Make a folder with the character's name inside look or movement:
+  movement/dragon/wing beat.mp4
+
+Muse sees still moments from a video, not the video itself. It gets the one or two that fit
+the stage best, and may ask for others by name. They are a help: the brief and
+what you write to Muse come first. A video that is taken out of here is no longer used.
+MP4, MOV, WEBM, MKV, M4V and AVI work. Nothing leaves this computer.

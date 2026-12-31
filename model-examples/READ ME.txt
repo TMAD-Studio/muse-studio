@@ -1,0 +1,20 @@
+Example models for Muse
+=======================
+
+Put 3D models here and Muse learns from them and can use their parts on every character.
+In the app: open Models, or drop the file there.
+
+What Muse takes from a model
+  - the proportions of the body, as numbers for its own figure
+  - hair, clothes, shoes, jewellery and other pieces with their pictures and materials:
+    they are fitted to the body of the character Muse is making
+  - colours and how the whole is put together
+
+Best: BLEND, then FBX with its picture files, then GLB (they are inside), VRM. OBJ, USDZ, STL and
+PLY work, but have no skeleton, so pieces fit less well.
+A model with several files (pictures beside it): give it a folder of its own. ZIP and RAR: unpack first.
+Name file or folder by what it shows: "steampunk aviator coat.fbx".
+
+Scripts inside a model are never run. Nothing leaves this computer.
+Use models you made, bought or may use: the licence of a model also counts for a character that
+has parts of it.

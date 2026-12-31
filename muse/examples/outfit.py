@@ -1,0 +1,18 @@
+# a twin-tailed fighter in blue leather and silver
+shirt("Corset", "34406e", neck="strapless", bottom=[(0,"belly-.1"),(60,"belly+.15"),(180,"belly")], sleeve=None, loose=.02, drape=.25, folds=.3, mat="leather", trim="silver", trim_width=.03)
+trousers("Shorts", "34406e", top="belly+.05", bottom="crotch-.35", loose=.02, mat="leather", trim="silver")
+skirt("Overskirt", "c8b8e0", top="belly", bottom="calf", flare=.7, folds=12, open_=120, open_at=0, lining="8a6ab0", ragged=.5, mat="silk")
+belt("Belt", "20243c", z="belly+.02", height=.12, buckle=None)
+stockings("Stockings", "34406e", top="thigh", bottom="floor", mat="leather", trim="silver")
+boots("Boots", "282c48", top=[(0,"calf+.25"),(180,"calf")], trim="silver")
+sleeves("Gauntlet", "34406e", top="elbow+.5", bottom="wrist", mat="leather", trim="silver"); gloves("34406e")
+band("Collar", "Neck", "neck+.33", "neck+.02", "34406e", loose=.03, trim="silver")
+# an elven scout, a man in worn green and brown
+shirt("Tunic", "b8a888", neck="high", bottom="crotch+.1", sleeve="wrist", loose=.05)
+shirt("Jacket", "46505a", neck="round", bottom="waist", sleeve="elbow", loose=.05, mat="suede", trim="bronze")
+trousers("Trousers", "3a3632", top="waist", bottom="ankle+.1")
+skirt("Tunic skirt", "b8a888", top="waist", bottom="thigh", flare=.12, folds=9, depth=.035, trim="6a5a3a", hem="8a7650")
+belt("Belt", "4a2e1c", z="waist", height=.2, buckle="bronze"); belt("Low belt", "5e3a22", z="belly", height=.12, tilt=.18, buckle=None)
+boots("Boots", "4a2e1c", top="calf+.2", cuff="6a4428")
+sleeves("Bracers", "5e3a22", top="elbow-.2", bottom="wrist", trim="bronze", mat="leather")
+hood("Hood", "3f5a3c", lining="2c4030"); cape("Cloak", "3f5a3c", top="neck", bottom="calf-.2", spread=85, ragged=.5, hem="2c4030", lining="2c4030")
