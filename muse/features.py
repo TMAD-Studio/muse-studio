@@ -25,11 +25,11 @@ def chain_bones(ad):
     for c in CH.values():
         for i, b in enumerate(c['b']): e = ad.edit_bones.new(b); e.head, e.tail = c['G'][i], c['G'][i + 1]; e.parent = ad.edit_bones[c['parent'] if i == 0 else c['b'][i - 1]]
     for k, (p, par, _) in fingers().items():
-        for i in (0, 1): e = ad.edit_bones.new(f'{k}{i + 1}{par[-2:]}'); e.head, e.tail = p[i], p[i + 1]; e.parent = ad.edit_bones[par if i == 0 else f'{k}1{par[-2:]}']
+        for i in range(len(p)-1): e = ad.edit_bones.new(f'{k}{i + 1}{par[-2:]}'); e.head, e.tail = p[i], p[i + 1]; e.parent = ad.edit_bones[par if i == 0 else f'{k}{i}{par[-2:]}']
 def fingers():
     out = {}
     for f, q in FIG.get('fingers', {}).items():
-        for L, s in (('.L', 1), ('.R', -1)): q_ = np.array(q) * (s, 1, 1); ax = _dir(np.cross(q_[1] - q_[0], q_[3] - q_[1])); out[f'{f}{L}.'] = (np.array([q_[0], q_[1], q_[3]]), 'hand' + L, ax)
+        for L, s in (('.L', 1), ('.R', -1)): q_ = np.array(q) * (s, 1, 1); ax = _dir(np.cross(q_[1] - q_[0], q_[3] - q_[1])); out[f'{f}{L}.'] = (q_ if QUALITY['pro'] else np.array([q_[0], q_[1], q_[3]]), 'hand' + L, ax)
     return out
 def chain_weights(k, V):
     c = CH[k]; G = c['G']; n = len(G) - 1
@@ -47,6 +47,10 @@ def finger_weights(V, bone):
     seg = lambda p, q: np.linalg.norm(V - p - np.clip((V - p) @ (q - p) / ((q - p) @ (q - p)), 0, 1)[:, None] * (q - p), axis=1) + .004
     N_ = [bone]; kn = np.mean([v[0][0] for k, v in F_.items() if not k.startswith('thumb')], 0); D = [seg(a, a + (kn - a) * .85) * .55]
     for k, (p, _, _) in F_.items(): N_ += [f'{k}1{L}', f'{k}2{L}']; D += [seg(p[0] + (p[1] - p[0]) * .2, p[1]), seg(p[1], p[2])]
+    for k,(p,_,_) in F_.items():
+        if len(p)>3:
+            N_.append(f'{k}3{L}')
+            D.append(seg(p[2],p[3]))
     D = np.array(D).T; w = (D.min(1)[:, None] / D) ** 7; w[w < .05] = 0; w /= w.sum(1)[:, None]; return {n: w[:, i] for i, n in enumerate(N_)}
 def chain_motion(Q, P, R0, T, still=False):
     "Moves of the chains, with a soft lag that grows towards the tip."
@@ -86,6 +90,9 @@ def _axis_turn(ax, deg):
 def finger_motion(C, Q, P, R0):
     for k, (p, par, ax) in fingers().items():
         L = par[-2:]; f = k.partition('.')[0]; g = C.get('grip' + L, 0) if f != 'thumb' else C.get('grip' + L, 0) * .55 + C.get('thumb' + L, 0); g = g + C.get(f + L, 0) if f in ('index', 'middle', 'ring', 'little') else g; g = np.broadcast_to(np.asarray(g, float), (len(Q[par]),)); q1 = Q[par] @ _axis_turn(ax, g * .85); a, b = f'{k}1{L}', f'{k}2{L}'; Q[a], P[a], R0[a] = q1, P[par] + _ap(Q[par], p[0] - R0[par]), p[0]; Q[b], P[b], R0[b] = q1 @ _axis_turn(ax, g), P[a] + _ap(q1, p[1] - p[0]), p[1]
+        if len(p)>3:
+            c=f'{k}3{L}'
+            Q[c],P[c],R0[c]=Q[b] @ _axis_turn(ax,g*.55),P[b]+_ap(Q[b],p[2]-p[1]),p[2]
 RANGE.update({'grip': (-15, 95), 'index': (-95, 95), 'middle': (-95, 95), 'ring': (-95, 95), 'little': (-95, 95), 'thumb': (-40, 70), 'foot_forward': (-3.5, 3.5), 'foot_out': (-1, 3), 'foot_up': (0, 5), 'foot_pitch': (-60, 90), 'foot_turn': (-60, 60)})
 _two = _two + ('grip', 'index', 'middle', 'ring', 'little', 'thumb', 'foot_forward', 'foot_out', 'foot_up', 'foot_pitch', 'foot_turn'); HAND_ = ('grip', 'index', 'middle', 'ring', 'little', 'thumb')
 def _keys2(channel, points, at=0, _f=keys):

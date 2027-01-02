@@ -444,6 +444,20 @@ def real_limbs(K):
 def real_export(path):
     "Other programs do not know Blender's materials: each one's colour becomes a picture, and its surface a plain one that uses it."
     T = os.path.splitext(os.path.abspath(path))[0] + ' textures'; os.makedirs(T, exist_ok=True); sc.render.engine = 'CYCLES'; sc.cycles.samples = 1; sc.cycles.device = 'CPU'; sc.render.bake.margin = 6; done = {}
+    if QUALITY['device']!='cpu':
+        prefs=bpy.context.preferences.addons['cycles'].preferences
+        for backend in ('OPTIX','CUDA','HIP','METAL','ONEAPI'):
+            try:
+                prefs.compute_device_type=backend
+                prefs.refresh_devices()
+                if not any(d.type==backend for d in prefs.devices): continue
+                for d in prefs.devices: d.use=d.type==backend
+                sc.cycles.device='GPU'
+                break
+            except (TypeError,RuntimeError): continue
+        if sc.cycles.device=='CPU' and QUALITY['device']=='gpu':
+            report['warnings'].append('No supported Cycles GPU. Baking on CPU.')
+    report['bake_device']=sc.cycles.device
     try: bpy.ops.object.mode_set(mode='OBJECT')
     except RuntimeError: pass
     for q in OBJ.values():
@@ -455,14 +469,17 @@ def real_export(path):
             nt = m.node_tree; b = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None); out = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL')
             if b is None: continue
             size = 2048 if m.name in ('Real skin', 'Real face') or 'hair' in m.name else 1024; safe = re.sub(r'\W+', '_', m.name); pics = {}
-            for what, k in (('color', 'Base Color'), ('alpha', 'Alpha')):
+            if QUALITY['pro']: size=QUALITY['bake']
+            channels=[('color','Base Color'),('alpha','Alpha')]
+            if QUALITY['pro']: channels.extend([('rough','Roughness'),('metal','Metallic')])
+            for what,k in channels:
                 i = b.inputs[k]
                 if what == 'alpha' and not i.is_linked:
                     if i.default_value < 1: pics['alpha'] = np.full((size * size, 1), i.default_value, 'f4')
                     continue
                 im = bpy.data.images.new(f'{safe}_{what}', size, size); im.colorspace_settings.name = 'sRGB' if what == 'color' else 'Non-Color'; t = nt.nodes.new('ShaderNodeTexImage'); t.image = im; em = nt.nodes.new('ShaderNodeEmission')
                 if i.is_linked: nt.links.new(i.links[0].from_socket, em.inputs[0])
-                else: em.inputs[0].default_value = i.default_value
+                else: em.inputs[0].default_value = i.default_value if i.type=='RGBA' else (i.default_value,)*3+(1,)
                 nt.links.new(em.outputs[0], out.inputs[0]); [setattr(n, 'select', False) for n in nt.nodes]; t.select = True; nt.nodes.active = t; spare = []
                 for sj, s2 in enumerate(o.material_slots):                                    # the other materials of the piece need somewhere to go
                     if sj != si and s2.material and s2.material is not m: n2 = s2.material.node_tree.nodes; x = n2.new('ShaderNodeTexImage'); x.image = bpy.data.images.new('spare', 8, 8); n2.active = x; spare.append((n2, x))
@@ -472,6 +489,17 @@ def real_export(path):
                 [n2.remove(x) for n2, x in spare]; a = np.empty(size * size * 4, 'f4'); im.pixels.foreach_get(a); pics[what] = a.reshape(-1, 4); nt.nodes.remove(t); nt.nodes.remove(em)
             a = pics['color'].copy(); a[:, 3] = pics['alpha'][:, 0] if 'alpha' in pics else 1; im = bpy.data.images.new(safe, size, size, alpha='alpha' in pics); im.pixels.foreach_set(a.ravel()); im.filepath_raw = os.path.join(T, safe + '.png'); im.file_format = 'PNG'; im.save(); new = bpy.data.materials.new(m.name + ' plain'); new.use_nodes = True; N = new.node_tree; p = N.nodes['Principled BSDF']; t = N.nodes.new('ShaderNodeTexImage'); t.image = im; N.links.new(t.outputs[0], p.inputs['Base Color']); p.inputs['Roughness'].default_value = .5; ('alpha' in pics) and N.links.new(t.outputs[1], p.inputs['Alpha']); nr = next((n for n in nt.nodes if n.type == 'NORMAL_MAP'), None)
             if nr: t2 = N.nodes.new('ShaderNodeTexImage'); t2.image = nr.inputs['Color'].links[0].from_node.image; r = N.nodes.new('ShaderNodeNormalMap'); N.links.new(t2.outputs[0], r.inputs['Color']); N.links.new(r.outputs[0], p.inputs['Normal'])
+            for channel,socket in [('rough','Roughness'),('metal','Metallic')]:
+                if channel not in pics: continue
+                packed=bpy.data.images.new(safe+'_'+channel,size,size)
+                packed.colorspace_settings.name='Non-Color'
+                packed.pixels.foreach_set(pics[channel].ravel())
+                packed.filepath_raw=os.path.join(T,safe+'_'+channel+'.png')
+                packed.file_format='PNG'
+                packed.save()
+                tex=N.nodes.new('ShaderNodeTexImage')
+                tex.image=packed
+                N.links.new(tex.outputs[0],p.inputs[socket])
             done[m.name] = new
     for q in OBJ.values():
         for slot in q['o'].material_slots:

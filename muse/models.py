@@ -37,11 +37,24 @@ def files(home):
             if os.path.splitext(n)[1].lower() in KINDS: L.append((os.path.splitext(n)[0], p))
             continue
         F = [os.path.join(r, f) for r, _, X in os.walk(p) for f in X if os.path.splitext(f)[1].lower() in KINDS and not f.startswith(('.', '~'))]
-        if F: L.append((n, min(F, key=lambda f: (ORDER[os.path.splitext(f)[1].lower()], -os.path.getsize(f)))))
+        manifest=os.path.join(p,'sources.json')
+        if os.path.isfile(manifest):
+            with open(manifest,encoding='utf8') as stream: ordered=json.load(stream)
+            if isinstance(ordered,list) and ordered:
+                preferred=os.path.normpath(os.path.join(p,ordered[0]))
+                if preferred in F: F=[preferred]
+                if preferred==os.path.join(p,'palette.style.jpg') and os.path.isfile(preferred): F=[preferred]
+        if F: L.append((n, min(F, key=lambda f: (ORDER.get(os.path.splitext(f)[1].lower(),99), -os.path.getsize(f)))))
     seen = {}; out = []
     for n, p in L: k = seen[n.lower()] = seen.get(n.lower(), 0) + 1; out.append((n if k == 1 else f'{n} ({k})', p))
     return out
-def place(cache, p): s = os.stat(p); return os.path.join(cache, hashlib.sha1(f'{VERSION}|{os.path.abspath(p).lower()}|{s.st_size}|{s.st_mtime_ns}'.encode()).hexdigest()[:16])
+def place(cache,p):
+    from studio_quality import settings
+    quality=settings()
+    version=str(VERSION) if not quality['pro'] else 'pro-2-'+str(quality['texture'])
+    s=os.stat(p)
+    key=f'{version}|{os.path.abspath(p).lower()}|{s.st_size}|{s.st_mtime_ns}'
+    return os.path.join(cache,hashlib.sha1(key.encode()).hexdigest()[:16])
 def known(cache, p):
     d = place(cache, p); f = os.path.join(d, 'model.json')
     if os.path.exists(f): return dict(json.load(open(f, encoding='utf8')), dir=d)
@@ -61,6 +74,13 @@ def read(cache, p, blender, minutes=10):
     k = known(cache, p)
     if k: return k
     d = os.path.abspath(place(cache, p)); t = f'{d}.part{os.getpid()}'; os.path.isdir(t) and shutil.rmtree(t); os.makedirs(t); src = p
+    if p.endswith('.style.jpg'):
+        shutil.copyfile(p,os.path.join(t,'sheet.jpg'))
+        with open(os.path.join(t,'model.json'),'w') as f:
+            json.dump(dict(style_only=True,rig=False,pieces=[],too_large=0),f)
+        try: os.replace(t,d)
+        except OSError: shutil.rmtree(t,ignore_errors=True)
+        return known(cache,p)
     if p.lower().endswith('.vrm'): src = os.path.join(t, 'model.glb'); shutil.copy(p, src)
     try:
         r = subprocess.run([blender, '-b', '--factory-startup', '--disable-autoexec', '--python-exit-code', '1', '-P', os.path.join(HERE, 'model_read.py'), '--', os.path.abspath(src), t, own(p)], capture_output=True, text=True, encoding='utf8', errors='replace', timeout=minutes * 60, cwd=t, creationflags=0x08000000 if os.name == 'nt' else 0); out = r.stdout + r.stderr; f = os.path.join(t, 'model.json')
@@ -84,10 +104,17 @@ def spot(z): return min(NAMES, key=lambda n: abs(n[1] - z))[0]
 def hexed(c, linear=True): f = lambda x: 12.92 * x if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055; return ''.join(f'{round(255 * min(max(f(x) if linear else x, 0), 1)):02x}' for x in c)
 def words(name, M, stage):
     "What the model that makes characters is told about one example, for the stage it is at."
+    if M.get('style_only'): return f'{name}: diffuse texture reference only. Use colour, paint and surface design. No wearable mesh.'
     L = [f'Example model "{name}", 10 units tall like yours.']; B = M.get('body')
+    if 'source_rig' in M:
+        src=M['source_rig']
+        L.append(f"Original: {len(src['bones'])} bones and {sum(map(len,src['shapes'].values()))} shape channels. Fitted pieces use simplified weights.")
     if B and stage in ('brief', 'body', 'all'): L.append('Its proportions, measured, as values for the body: ' + ', '.join(f'{k}={v}' for k, v in B.items()) + '.')
     want = {'hair': ('hair',), 'outfit': ('worn',), 'details': ('worn', 'held'), 'features': ('worn', 'body'), 'brief': ('hair', 'worn', 'held'), 'all': ('hair', 'worn', 'held')}.get(stage, ()); P = [p for p in M['pieces'] if p['kind'] in want][:14]
     if P:
+        import studio_quality
+        q=studio_quality.settings()
+        if q['pro'] and q['reuse']!='adapt': stage='brief'
         L.append('Pieces of it:' if stage == 'brief' else f'Pieces of it you can put on this character, fitted by themselves: piece("{name}", "NAME"). Optional: name="My name", color="3a4a6a" (another colour; leave out to keep its own), size=1.0, bone="head" (only for a stiff thing).'); L += [f'- "{p["name"]}": {spot(p["hi"][2])} to {spot(p["lo"][2])}' + (f', on {", ".join(p["on"][:3])}' if p['on'] else '') + (f', colour {" ".join(hexed(c) for c in p["colors"][:2])}' if p['colors'] else '') for p in P]
     return '\n'.join(L) if len(L) > 1 else ''
 if __name__ == '__main__':

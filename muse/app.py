@@ -10,7 +10,32 @@ jload = lambda f, d=None: json.load(open(f, encoding='utf8')) if os.path.exists(
 def stages():
     r = subprocess.run([PY, '-X', 'utf8', '-c', f'import sys,json;sys.path.insert(0,{HERE!r});sys.dont_write_bytecode=True;import muse;muse.older();print(json.dumps([g["name"] for g in muse.STAGES]))'], capture_output=True, text=True, creationflags=NOWIN); return json.loads(r.stdout)
 STAGES = stages()
-import saves
+import saves, providers, studio_quality, archives, generation
+import atexit
+tracking_job=None
+tracking_lock=threading.Lock()
+def tracking(q):
+    global tracking_job
+    with tracking_lock:
+        running=tracking_job is not None and tracking_job.poll() is None
+        if q.get('stop') and running:
+            tracking_job.terminate()
+            tracking_job.wait(timeout=5)
+            tracking_job=None
+            running=False
+        if q.get('start') and not running:
+            port,index=int(q['port']),int(q['camera'])
+            if not (1024<=port<=65535 and 0<=index<=15): raise Oops('Check camera index and UDP port.')
+            rt=generation.RUNTIME
+            exe=rt/'tracking'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
+            if not exe.exists() or not (rt/'face_landmarker.task').exists(): raise Oops('Install the Muse tracking runtime.')
+            with (rt/'tracking.log').open('w',encoding='utf8') as log:
+                tracking_job=subprocess.Popen([str(exe),'-B',os.path.join(HERE,'tracker.py'),str(port),str(index),q.get('output','vmc')],
+                                             stdout=log,stderr=log,creationflags=NOWIN)
+            running=True
+        return dict(running=running,failed=not running and tracking_job is not None)
+atexit.register(tracking,{'stop':True})
+claude_confirmed = False  # Never persist a billing acknowledgement across launches.
 saves.STAGES = STAGES
 
 class Oops(Exception): pass
@@ -53,7 +78,8 @@ def start(name, *a, auto=False, again=0):
     if o: raise Oops(f'"{o}" is being worked on from a command line. Wait until that stops.')
     with job.lock:
         if job.p: raise Oops(f'"{job.name}" is being worked on. Stop it first, or wait: there is only memory for one at a time.')
-        job.p = subprocess.Popen([PY, '-X', 'utf8', '-u', os.path.join(HERE, 'muse.py'), '--events', *a], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, encoding='utf8', errors='replace', creationflags=NOWIN); job.name, job.what, job.t, job.live, job.auto, job.again = name, a[0], time.time(), {}, auto, again
+        env = {**os.environ, 'MUSE_CLAUDE_CREDITS_OFF': '1' if claude_confirmed else '0'}
+        job.p = subprocess.Popen([PY, '-X', 'utf8', '-u', os.path.join(HERE, 'muse.py'), '--events', *a], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, encoding='utf8', errors='replace', env=env, creationflags=NOWIN); job.name, job.what, job.t, job.live, job.auto, job.again = name, a[0], time.time(), {}, auto, again
     threading.Thread(target=listen, args=(job.p, name, a), daemon=True).start(); bus.put(kind='job', name=name, on=True, what=a[0])
 def listen(p, name, a):
     try: hear(p, name, a)
@@ -73,6 +99,7 @@ def hear(p, name, a):
     with job.lock: job.p = None; job.live = {}
     if code and rest and not getattr(p, 'stopped', False): bus.put(kind='trouble', name=name, text='\n'.join(rest[-6:]))
     bus.put(kind='job', name=name, on=False, what=a[0])
+    if code == 42: return  # Never auto-retry or auto-approve a failed provider call.
     s = jload(os.path.join(CHARS, name, 'state.json'), {})
     if auto and not getattr(p, 'stopped', False) and a[0] == 'go':                                 # "go on by itself"
         try:
@@ -132,28 +159,76 @@ def character(name):
         for n in sorted(N):
             p = os.path.join(r, n); F.append(dict(path=os.path.relpath(p, d).replace('\\', '/'), size=os.path.getsize(p), time=os.path.getmtime(p)))
     run = bool(job.p and job.name == name); o = outside() == name
-    return dict(name=name, idea=s['idea'], ref=s.get('ref'), stage=s['stage'], done=s.get('done'), closed=bool(s.get('closed')), unread=unread(d), points=[{k: v for k, v in m.items() if k not in ('print', 'sign', 'sheet')} for m in saves.points(d)], waiting=[c['function'] for c in s.get('waiting') or []], chat=chat[-600:], files=F, running=run or o, outside=o, what=job.what if run else None, live=dict(job.live, age=time.time() - job.live.get('t', time.time())) if run else {}, last=bus.n)
+    return dict(name=name, production=s.get('production'), idea=s['idea'], ref=s.get('ref'), stage=s['stage'], done=s.get('done'), closed=bool(s.get('closed')), unread=unread(d), points=[{k: v for k, v in m.items() if k not in ('print', 'sign', 'sheet')} for m in saves.points(d)], waiting=[c['function'] for c in s.get('waiting') or []], chat=chat[-600:], files=F, running=run or o, outside=o, what=job.what if run else None, live=dict(job.live, age=time.time() - job.live.get('t', time.time())) if run else {}, last=bus.n)
 def ollama(p, t=3): return json.load(urllib.request.urlopen(jload(os.path.join(HERE, 'settings.json'))['ollama'] + p, timeout=t))
 def system(_=None):
     import importlib, muse as m
     d = dict(free=round(m.free_gb(), 1), ollama=False, loaded=[], models=[])
+    d['provider'] = jload(os.path.join(HERE, 'settings.json')).get('provider', 'ollama')
+    d['clients'] = {k: bool(providers.executable(k)) for k in ('codex', 'claude')}
+    d['tracking']=tracking({})['running']
     try: d['models'] = [x['name'] for x in ollama('/api/tags')['models']]; d['loaded'] = [x['name'] for x in ollama('/api/ps')['models']]; d['ollama'] = True
     except (OSError, ValueError): pass
     t = open(os.path.join(HERE, 'rules.py'), encoding='utf8').read(); body = re.search(r'TEXT = """(.*?)"""', t, re.S); code = [x for x in t.split('def check', 1)[-1].splitlines()[1:] if x.strip() and not x.strip().startswith('#')]
     d['norules'] = not (body and body[1].strip()) and [x.strip() for x in code] == ['return None']; return d
-KNOWN = dict(model=str, think=lambda v: False if v in ('off', 'false', False) else v, ask_before=str, context=int, threads=int, temperature=float, steps=int, review_rounds=int, longest_answer=int, look_at_pictures=bool, blender_needs_gb=float)
+KNOWN = dict(output=str,shape=str,camera=int,port=int,checkpoint=str,adapter=str,strength=float,seed=int,model=str, think=lambda v: False if v in ('off', 'false', False) else v, ask_before=str, context=int, threads=int, temperature=float, steps=int, review_rounds=int, longest_answer=int, look_at_pictures=bool, blender_needs_gb=float)
 def settings(q):
+    global claude_confirmed
     f = os.path.join(HERE, 'settings.json'); s = jload(f)
+    s.setdefault('provider', 'ollama')
+    for key,value in dict(output='vmc',shape='',camera=0,port=39540,checkpoint='',adapter='',strength=.45,seed=1234).items(): s.setdefault(key,value)
+    for k,choices in studio_quality.OPTIONS.items(): s.setdefault(k,choices[0])
     if q.get('set'):
+        if q['set'].get('output','vmc') not in ('vmc','vrchat'): raise Oops('Unknown tracking format.')
+        if not 0<=int(q['set'].get('camera',0))<=15 or not 1024<=int(q['set'].get('port',39540))<=65535:
+            raise Oops('Camera must be 0–15 and UDP port 1024–65535.')
+        try: generation.validate({**s,**q['set']})
+        except (TypeError,ValueError) as e: raise Oops(str(e))
+        provider = q['set'].get('provider', s['provider'])
+        if provider not in providers.LABELS: raise Oops('Unknown provider.')
+        if provider == 'claude' and q.get('credits_off') is not True:
+            raise Oops('Disable usage credits in Claude Settings → Usage and confirm before saving.')
+        for k,values in studio_quality.OPTIONS.items():
+            if k in q['set'] and q['set'][k] not in values: raise Oops('Invalid '+k)
+        if (provider != s['provider'] or any(q['set'].get(k,s[k])!=s[k] for k in studio_quality.OPTIONS)) and (job.p or outside() or shelf.now):
+            raise Oops('Wait for the current job to finish or stop it before switching providers.')
+        switching_to_local = provider == 'ollama' and provider != s['provider']
+        s['provider'] = provider
+        if q.get('apply_to'):
+            with job.lock:
+                if job.p or outside(): raise Oops('Finish or stop the current job first.')
+                d=folder(q['apply_to'])
+                fstate=os.path.join(d,'state.json')
+                state=jload(fstate)
+                if state.get('waiting'): raise Oops('Resolve the pending action first.')
+                saves.make(d,'Before changing production options','mine',True)
+                state.update(production={k:q['set'].get(k,s[k]) for k in ('quality','topology','reuse','wardrobe')},
+                             messages=None,looking=None,looked=0)
+                put(fstate,json.dumps(state,indent=1,ensure_ascii=False))
         for k, v in q['set'].items():
             if k in KNOWN: s[k] = KNOWN[k](v)
+            elif k in studio_quality.OPTIONS: s[k]=v
         put(f, json.dumps(s, indent=1, ensure_ascii=False) + '\n')
+        if switching_to_local: threading.Thread(target=wake_ollama, daemon=True).start()
+        claude_confirmed = provider == 'claude'
     if 'rules' in q:
         try: compile(q['rules'], 'rules.py', 'exec')
         except SyntaxError as e: raise Oops(f'Not saved: line {e.lineno} of the rules is not valid Python ({e.msg}).')
         put(os.path.join(HERE, 'rules.py'), q['rules'])
-    return dict(settings=s, rules=open(os.path.join(HERE, 'rules.py'), encoding='utf8').read())
+    return dict(settings=s,catalog=generation.catalog(), credits_off=claude_confirmed, rules=open(os.path.join(HERE, 'rules.py'), encoding='utf8').read())
 def put(f, text): open(f + '.new', 'w', encoding='utf8', newline='\n').write(text); os.replace(f + '.new', f)
+
+def signin(q):
+    global claude_confirmed
+    name = q.get('provider')
+    if name not in ('codex', 'claude'): raise Oops('Choose Codex or Claude first.')
+    exe = providers.executable(name)
+    if not exe: raise Oops(f'Install {providers.LABELS[name]} first.')
+    if name == 'claude': claude_confirmed = False
+    args = ['auth', 'login', '--claudeai'] if name == 'claude' else ['login']
+    subprocess.Popen([exe, *args], cwd=os.path.expanduser('~'), env=providers.client_env(),
+                     creationflags=getattr(subprocess, 'CREATE_NEW_CONSOLE', 0))
+    return {'started': True}
 def go(name, auto=False, refuse=None):
     s = jload(os.path.join(HERE, 'settings.json')); start(name, 'go', name, '--ask', s['ask_before'], *(['--refuse', refuse] if refuse else []), auto=auto)
 FILMS = ('.mp4', '.mov', '.webm', '.mkv', '.m4v', '.avi')
@@ -213,7 +288,7 @@ class Shelf:
     def run(s):
         import muse as m
         while x := next(((n, p) for n, p in library.files(MODELS) if library.known(READ_IN, p) is None), None):
-            if m.free_gb() < m.SET['blender_needs_gb']: s.full = True; time.sleep(5); continue  # Muse or another Blender has the memory
+            if job.p or outside() or m.free_gb() < m.SET['blender_needs_gb']: s.full = True; time.sleep(5); continue  # Muse or another Blender has the memory
             s.full = False; s.now = x[0]
             try:
                 if library.read(READ_IN, x[1], m.paths()) is None: break
@@ -221,6 +296,27 @@ class Shelf:
             finally: s.now = None
 shelf = Shelf()
 def models_(q=None):
+    if q and q.get('preserve'):
+        if job.p or outside() or shelf.now: raise Oops('Wait until the worker is idle.')
+        src=dict(library.files(MODELS)).get(q['preserve'])
+        if not src: raise Oops('Choose an existing example.')
+        top=os.path.join(MODELS,os.path.relpath(src,MODELS).split(os.sep)[0])
+        parent=os.path.join(KIT,'source-projects')
+        os.makedirs(parent,exist_ok=True)
+        import tempfile
+        dest=tempfile.mkdtemp(dir=parent,prefix='reference-')
+        if os.path.isdir(top):
+            for path,dirs,files in os.walk(top):
+                dirs[:]=[d for d in dirs if not os.path.islink(os.path.join(path,d)) and not os.path.isjunction(os.path.join(path,d))]
+                for filename in files:
+                    f=os.path.join(path,filename)
+                    if os.path.islink(f) or os.path.splitext(filename)[1].lower() not in archives.FORMATS|archives.MEDIA: continue
+                    target=os.path.join(dest,os.path.relpath(f,top))
+                    os.makedirs(os.path.dirname(target),exist_ok=True)
+                    shutil.copy2(f,target)
+        else: shutil.copy2(src,dest)
+        if os.name=='nt': os.startfile(dest)
+        return dict(folder=dest)
     if q and q.get('remove'):
         if shelf.now == q['remove']: raise Oops('It is being read. Try again in a minute.')
         try: library.remove(MODELS, q['remove'])
@@ -231,20 +327,24 @@ def models_(q=None):
     if q and q.get('open'): h = VIDEOS if q['open'] == 'videos' else MODELS; os.makedirs(h, exist_ok=True); os.startfile(h) if os.name == 'nt' else subprocess.Popen(['open' if sys.platform == 'darwin' else 'xdg-open', h])
     L = []; G = tags.load(MODELS)
     for n, p in library.files(MODELS):
-        M = library.known(READ_IN, p); x = dict(name=n, tags=G.get(n, []), size=os.path.getsize(p), kind=os.path.splitext(p)[1][1:].upper())
+        M = library.known(READ_IN, p); x = dict(name=n, tags=G.get(n, []), size=os.path.getsize(p), kind='Style sheet' if p.endswith('.style.jpg') else os.path.splitext(p)[1][1:].upper())
         if M is None: x['state'] = 'reading' if shelf.now == n else 'memory' if shelf.full else 'waiting'
         elif M.get('error'): x.update(state='error', error=M['error'])
         else: x.update(state='ready', key=os.path.basename(M['dir']), rig=M['rig'], body=M.get('body'), pieces=[dict(name=p['name'], kind=p['kind'], colors=[library.hexed(c) for c in p['colors'][:3]]) for p in M['pieces'] if p['kind'] in ('hair', 'worn', 'held')], too_large=M['too_large'])
+        if M and M.get('source_rig'):
+            src=M['source_rig']
+            x['rigInfo']=f"Source: {len(src['bones'])} bones · {sum(map(len,src['shapes'].values()))} shape channels"
         L.append(x)
     if any(x['state'] in ('waiting', 'reading', 'memory') for x in L): shelf.wake()
-    return dict(models=L, videos=film_list())
+    return dict(models=L, videos=film_list(), preserve=studio_quality.settings()['reuse']=='preserve')
 def model(called, body, size, use=''):
     "A model from the window, written to the folder of example models."
     n = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', ' ', os.path.basename(called.replace('\\', '/'))).strip(' .'); b, e = os.path.splitext(n)
     home = os.path.join(VIDEOS, use) if use in ('look', 'movement') else MODELS
     if home != MODELS and (e.lower() not in FILMS or not b): raise Oops('The video must be an MP4, MOV, WEBM, MKV, M4V or AVI file.')
-    if e.lower() in ('.zip', '.rar', '.7z'): raise Oops('Unpack this first, then put the unpacked folder into the folder of example models.')
-    if home == MODELS and (e.lower() not in library.KINDS or not b): raise Oops('The model must be a BLEND, FBX, GLB, GLTF, VRM, OBJ, USDZ, STL or PLY file.')
+    pack=e.lower() in archives.PACK
+    if pack and (job.p or outside() or shelf.now): raise Oops('Import archives while Muse is idle.')
+    if home == MODELS and not pack and (e.lower() not in library.KINDS or not b): raise Oops('The model must be a BLEND, FBX, GLB, GLTF, VRM, OBJ, USDZ, STL or PLY file.')
     library.make_home(MODELS); os.makedirs(home, exist_ok=True)
     if shutil.disk_usage(home).free < size + 2e9: raise Oops('There is not enough free space on the drive for this model.')
     f = os.path.join(home, n); k = 2
@@ -256,7 +356,11 @@ def model(called, body, size, use=''):
                 c = body.read(min(left, 1 << 20))
                 if not c: raise Oops('The model did not arrive completely.')
                 h.write(c); left -= len(c)
-        os.replace(t, f)
+        if pack:
+            try: archives.unpack(t,home,b)
+            except (ValueError, OSError, subprocess.SubprocessError) as error: raise Oops(str(error))
+            os.remove(t)
+        else: os.replace(t, f)
     except BaseException:
         if os.path.exists(t): os.remove(t)
         raise
@@ -317,6 +421,8 @@ def show(q):
     else: subprocess.Popen(['explorer', '/select,', os.path.normpath(f)])
     return {}
 POST = dict(moments=moments, unsend=unsend, new=new, send=send, act=act, save=save, show=show, settings=settings, system=system, models=models_, tag=tag, tags=all_tags)
+POST['signin'] = signin
+POST['tracking']=tracking
 
 class Web(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
@@ -375,6 +481,7 @@ class Web(http.server.BaseHTTPRequestHandler):
         except Exception as e: s.out({'error': f'{type(e).__name__}: {e}'}, code=500)
 
 def wake_ollama():
+    if jload(os.path.join(HERE, 'settings.json')).get('provider', 'ollama') != 'ollama': return
     try: ollama('/api/version', 2)
     except (OSError, ValueError):
         f = os.path.expandvars(r'%LOCALAPPDATA%\Programs\Ollama\ollama.exe'); f = f if os.path.exists(f) else shutil.which('ollama')

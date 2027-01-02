@@ -110,7 +110,11 @@ def channel(sock):
         if not (sock := next((i for i in l.from_node.inputs if i.is_linked), None)): break
     return 0
 MATS = []; IDX = {}; PIX = {}
+sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
+from studio_quality import settings as quality_settings
+quality=quality_settings()
 def save_pic(i, name, data=False, most=2048):
+    if quality['pro']: most=quality['texture']
     "At most 2048 across."
     if not i or not i.size[0]: return None
     try:
@@ -270,6 +274,11 @@ J = {n: tuple(fit(q) for q in v) for n, v in J.items()}; A = fit(A)
 
 # ---------- what can be learned from it
 D = dict(file=os.path.basename(SRC), rig=bool(whole), bones=KIT, joints={k: [q.round(4).tolist() for q in v] for k, v in J.items()}, materials=MATS, pieces=[], too_large=left)
+D['source_rig'] = dict(bones=[dict(name=b.name,parent=b.parent.name if b.parent else None,
+    mapped=MAP.get(b.name),deform=b.use_deform) for b in rig.data.bones] if rig else [],
+    shapes={o.name:[k.name for k in o.data.shape_keys.key_blocks[1:]]
+            for o in bpy.data.objects if o.type=='MESH' and o.data.shape_keys},
+    materials=[m.name for m in bpy.data.materials])
 torso = [KIT.index(b) for b in ('hips', 'spine', 'chest')]; sk = [p for p in P if p['kind'] == 'body']; T_ = lambda L: sum((p['W'][:, torso].sum(1) > .55).sum() for p in L)
 dressed = bool(whole and T_(sk) < 60)
 if dressed: sk = [p for p in P if p['kind'] in ('worn', 'body')]                               # no bare body: at every height the layer that lies closest

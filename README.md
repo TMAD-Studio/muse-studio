@@ -1,8 +1,10 @@
 # Muse Studio
 
-A desktop app in which a local AI model builds 3D characters in the real Blender, stage by stage: brief, body, face, hair, features, outfit, details, poses, motion. The result is a `.blend` with skeleton, an `.fbx` and a film. Everything runs on your own computer; after the setup no internet is needed.
+A desktop app that builds characters in Blender using local Muse, Codex or Claude Code. Local Muse works offline after setup. Choose a provider under **Settings and rules → AI provider**. Codex and Claude Code use online accounts and can receive character data and images. Blender runs locally for all three.
 
 How to use it: [muse/README.md](muse/README.md).
+
+[Local models, CPU and GPU options, Professional mode, VRChat and VTuber setup](PROFESSIONAL.md)
 
 ## Set it up (Windows)
 
@@ -46,7 +48,7 @@ Only the model chosen in Muse Studio is taken, and every file is checked. If som
 | `head-references/` | pictures for the head scripts in `cerberus/` |
 | `characters/` | what you make |
 
-What you put into the example folders and what you make is **not** uploaded: `.gitignore` leaves out everything there except the empty folders and their notes.
+Git ignores character and example files. When using an online provider, relevant examples, scripts and pictures may still be included in requests.
 
 ## Before you make this public
 

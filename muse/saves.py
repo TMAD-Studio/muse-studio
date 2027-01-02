@@ -14,7 +14,10 @@ def _put(f, x):
     with open(f + '.n', 'w', encoding='utf8', newline='\n') as h: h.write(json.dumps(x, indent=1, ensure_ascii=False))
     os.replace(f + '.n', f)
 def _copy(a, b): shutil.copytree(a, b, dirs_exist_ok=True, ignore=shutil.ignore_patterns('__pycache__', '*.new', '*.n')) if os.path.isdir(a) else os.makedirs(b, exist_ok=True)
-def finished(d): n = os.path.basename(d); return [f for f in (n + '.blend', n + '.fbx', n + '.mp4', n + '-inside.mp4') if os.path.exists(os.path.join(d, f))]
+def finished(d):
+    n=os.path.basename(d)
+    files=[n+s+e for s in ('','-inner','-base') for e in ('.blend','.fbx','.glb','.vrm','.retopo.blend','.lod.fbx','.audit.json')]
+    return [f for f in files+[n+'.mp4',n+'-inside.mp4'] if os.path.isfile(os.path.join(d,f))]
 def _sign(d, files): return [[f, os.path.getsize(os.path.join(d, f)), int(os.path.getmtime(os.path.join(d, f)))] for f in files]
 def print_of(d, st):
     "The same print: the same character at the same place."

@@ -91,6 +91,29 @@ def look_around(degrees=38):
     d = _num(degrees, 5, 70, 'degrees'); t = _begin('look_around'); _stay(); _add('head_turn', [(0, 0), (.5, d), (1.1, d * .95), (1.8, -d), (2.4, -d * .95), (3.0, 0)], t); _add('spine_turn', [(0, 0), (.65, d * .3), (1.1, d * .3), (1.95, -d * .3), (2.4, -d * .3), (3.1, 0)], t); _add('head_nod', [(0, 0), (.25, 4), (.5, -2), (1.4, 5), (1.8, -2), (3, 0)], t); MO['t'] = t + 3.1; _stay()
 def bow(degrees=40):
     d = _num(degrees, 5, 65, 'degrees'); t = _begin('bow'); _stay(); _add('hip_bend', [(0, 0), (.7, d * .55), (1.3, d * .55), (2.1, 0)], t); _add('spine_bend', [(0, 0), (.75, d * .45), (1.3, d * .45), (2.1, 0)], t); _add('hip_forward', [(0, 0), (.7, -d * .011), (1.3, -d * .011), (2.1, 0)], t); _add('head_nod', [(0, 0), (.8, 14), (1.3, 14), (2.2, 0)], t); MO['t'] = t + 2.3; _stay()
+def hands_on_hips(seconds=1.6, side=None):
+    "Puts the hands on the hips, elbows out to the sides, holds them there and lowers them again. The arms find the place by themselves."
+    s = _num(seconds, .3, 15, 'seconds'); _need(side in (None, 'left', 'right'), "side is 'left', 'right' or None for both hands"); t = _begin('hands_on_hips'); _stay(); MO.setdefault('onhips', []).append((t, .75, s, side))
+    _add('hip_side', [(0, 0), (.8, .12), (.8 + s, .12), (1.6 + s, 0)], t); _add('hip_tilt', [(0, 0), (.8, -2.5), (.8 + s, -2.5), (1.6 + s, 0)], t); _add('spine_tilt', [(0, 0), (.8, 2), (.8 + s, 2), (1.6 + s, 0)], t); MO['t'] = t + 1.65 + s; _stay()
+def _hip_reach():
+    "Joint angles that bring the palm to the side of the hip, over the clothes."
+    A, E, H = (np.array(JOINTS[k][0], float) for k in ('upperarm.L', 'forearm.L', 'hand.L')); tip = np.array(JOINTS['hand.L'][1], float); hl = np.linalg.norm(tip - H); z = LAND['waist'] - .36 * (LAND['waist'] - LAND['hip']); ang = math.radians(74)     # a little in front of the side
+    r = float(_trunk(np.array([[math.sin(ang), -math.cos(ang), z]]))[0]) if 'torso' in MO else .75; n = np.array((math.sin(ang), -math.cos(ang), 0)); goal = n * (r + .13) + (0, 0, z); want = _un(np.array((-.30, -.62, -.72))); want = _un(want - n * (want @ n) - n * .10)
+    def arm(v):
+        o, f, u, e, w = v.T; U = _R('Y', -o) @ _R('X', -f); F = U @ _R('Y', -u) @ _R('X', -e - 1.5); K = F @ _R('Y', -w); el = A + _ap(U, E - A); wr = el + _ap(F, H - E); d = _ap(K, _un(tip - H)); return el, wr, d
+    def cost(v):
+        el, wr, d = arm(v); palm = wr + d * hl * .40; rr = np.hypot(wr[:, 0], wr[:, 1]); ro = _trunk(wr) if 'torso' in MO else .7; return 30 * np.sum((palm - goal) ** 2, 1) + 1.2 * np.sum((d - want) ** 2, 1) + .6 * np.maximum(0, 1.9 - el[:, 0]) ** 2 + .8 * (el[:, 1] - .30) ** 2 + 40 * np.maximum(0, ro + .10 - rr) ** 2 + 2e-5 * np.sum(v ** 2 * (.2, .2, .2, .2, 1), 1)
+    lo, hi = np.array((0, -55, -58, 0, -50.)), np.array((100, 60, 60, 135, 50.)); rng = np.random.default_rng(3); v = lo + (hi - lo) * rng.random((6000, 5)); sg = (hi - lo) * .12
+    for _ in range(45): k = v[np.argsort(cost(v))[:40]]; v = np.concatenate([k, np.clip(k[rng.integers(0, 40, 1500)] + rng.normal(size=(1500, 5)) * sg, lo, hi)]); sg = sg * .86
+    b = v[np.argmin(cost(v))]; el, wr, d = arm(b[None]); gap = float(np.linalg.norm(wr[0] + d[0] * hl * .40 - goal)); gap > .22 and report['warnings'].append(f'motion: the hands stay {gap * 17:.0f} cm away from the hips: the arms are too short or the clothes too wide'); return b
+def _hands_to_hips():
+    for t, u, s, side in MO.pop('onhips', []):
+        under = {q['over'] for q in OBJ.values() if q.get('over')}; v = MO.get('hipreach'); v = MO['hipreach'] = _hip_reach() if v is None else v
+        for L, n in (('.L', 'left'), ('.R', 'right')):
+            if side not in (None, n) or side is None and L in under and len(under) < 2: continue      # an arm under a small cape stays down: its elbow would come through
+            for ch, x in zip(('arm_out', 'arm_forward', 'elbow_up', 'elbow', 'wrist'), v):      # first out to the side, then in to the hip: no way through the skirt
+                _add(ch + L, [(0, 0), (u * .55, x * .55 + (22 if ch == 'arm_out' else 0)), (u, x), (u + s, x), (u + s + .35, x * .5 + (20 if ch == 'arm_out' else 0)), (u + s + .85, 0)], t)
+            _add('grip' + L, [(0, 0), (u, 20), (u + s, 20), (u + s + .7, 0)], t)
 def keys(channel, points, at=0):
     "Your own movement of one joint on top of the newest move: (seconds, value) points, joined by a soft curve. It starts and ends at 0."
     b, _, L = str(channel).partition('.'); _need(b in RANGE, f'channel is one of {", ".join(RANGE)}; got {channel!r}'); _need(L in ('L', 'R') if b in _two else not L, f'{b} needs .L or .R' if b in _two else f'{b} has no side'); P = _pts(points, 2, 1, 'points'); _need((np.diff(P[:, 0]) > 0).all() and P[0, 0] >= 0, 'the seconds must rise'); r = RANGE[b]; lo, hi = r if isinstance(r, tuple) else (-r, r)
@@ -113,7 +136,7 @@ def _noted(k, f):
 for k_ in ('hair_cap', 'locks', 'fringe', 'tail'): API[k_] = _noted(k_, API[k_])
 def _figure(*a, _f=API['figure'], **q): BUST[0] = float(q.get('bust', .8)); return _f(*a, **q)
 API['figure'] = _figure
-API.update(spring=spring, swing=swing, idle=idle, walk=walk, turn=turn, jump=jump, sway=sway, wave=wave, look_around=look_around, bow=bow, keys=keys, camera=camera, wind=wind, gravity=gravity)
+API.update(spring=spring, swing=swing, idle=idle, walk=walk, turn=turn, hands_on_hips=hands_on_hips, jump=jump, sway=sway, wave=wave, look_around=look_around, bow=bow, keys=keys, camera=camera, wind=wind, gravity=gravity)
 
 # ---------- curves
 def _curve(T, K):
@@ -139,7 +162,7 @@ def _frame(d, p): z = _un(d); x = _un(np.cross(p, z)); return np.stack([x, np.cr
 
 def body_motion():
     "All moves -> for every bone of the skeleton its turn Q and the place P of its joint, 120 times a second."
-    n = int(math.ceil((MO['t'] + .6) * FPS)) + 1; T = np.arange((n - 1) * SUB + 1) / (FPS * SUB); N = len(T); C = {}
+    _hands_to_hips(); n = int(math.ceil((MO['t'] + .6) * FPS)) + 1; T = np.arange((n - 1) * SUB + 1) / (FPS * SUB); N = len(T); C = {}
     for ch, K in MO['add']: C[ch] = C.get(ch, 0) + _curve(T, K)
     g = lambda k: C.get(k, np.zeros(N)); br = np.sin(T * 2 * np.pi * .27); R0 = {k: np.array(v[0], float) for k, v in JOINTS.items()}; J2 = {k: np.array(v[1], float) for k, v in JOINTS.items()}
     for k in list(C):
@@ -312,12 +335,14 @@ def simulate(Q, P, R0):
                     pc = (p - P['chest'][i]) @ Q['chest'][i] + R0['chest']; wz = ss((pc[..., 2] - LAND['waist'] + .2) / .5); bend_ = max(math.acos(float(np.clip((Q['hips'][i] @ (0, 0, 1)) @ (Q['thigh' + s_][i] @ (0, 0, 1)), -1, 1))) for s_ in ('.L', '.R'))
                     for bn, w_ in (('chest', wz), ('hips', 1 - wz)):
                         pl = pc if bn == 'chest' else (p - P['hips'][i]) @ Q['hips'][i] + R0['hips']; rh = np.hypot(pl[..., 0], pl[..., 1]); tr = _trunk(pl) + (.03 + .26 * float(ss(bend_ / 1.1)) * ss((pl[..., 1] / np.maximum(rh, 1e-6) - .1) / .6) * ss((LAND['waist'] - pl[..., 2]) / .6) if S['kind'] == 'skirt' else 0); dp = np.where(_trunk(pl) > 0, np.clip(tr + trim_ - rh, 0, .8), 0) * w_; R_ = R_ + 1.6 * ((pl * (1, 1, 0) / np.maximum(rh, 1e-6)[..., None]) @ Q[bn][i].T) * dp[..., None]
-                push_ = np.linalg.norm(R_, axis=-1, keepdims=True); p = p + R_ * im * .16; p[..., 2] = np.maximum(p[..., 2], .06); v = (p - x) / dt; v[:, 0] = 0; v = v - (v - vg) * np.minimum(push_ / .2, 1) * .06; x = p
+                push_ = np.linalg.norm(R_, axis=-1, keepdims=True); p = p + R_ * im * .16; p[..., 2] = np.maximum(p[..., 2], .06); v = (p - x) / dt; v[:, 0] = 0; v = v - (v - vg) * np.minimum(push_ / .2, 1) * .06
+                if S['kind'] in ('hair', 'tail'): u_ = R_ / np.maximum(push_, 1e-9); v = v - u_ * np.minimum(np.maximum(np.sum((v - vg) * u_, -1, keepdims=True), 0), push_ * .16 / dt) * im      # a strand that touches the head does not bounce off it
+                x = p
                 if nc > 2: e = v.copy(); e[1:-1] = (v[:-2] + v[2:]) / 2; e[0], e[-1] = v[1], v[-2]; v = v + (e - v) * .06      # cloth is stiff enough to calm its own ripples
             if i_ >= 0: O[i] = x
         O = D + (O - D) * am if am != 1 else O; O = _soft(O.reshape(N, -1), .02).reshape(O.shape); O[:, :, 0] = D[:, :, 0]
         for r in range(1, nr + 1): O[:, :, r] = O[:, :, r - 1] + _un(O[:, :, r] - O[:, :, r - 1]) * L[None, :, r - 1:r]
-        S['O'], S['D'] = O, D; loc = np.einsum('Nji,Ncrj->Ncri', Q[S['bone']], O - P[S['bone']][:, None, None]); info.append((S['id'], S['kind'], np.linalg.norm(loc - loc[0], axis=3)[:, :, -1].max(1)))
+        S['O'], S['D'] = O, D; loc = np.einsum('Nji,Ncrj->Ncri', Q[S['bone']], O - P[S['bone']][:, None, None]); info.append((S['id'], S['kind'], np.minimum(np.linalg.norm(loc - loc[0], axis=3), np.linalg.norm((O - D) - (O[:1] - D[:1]), axis=3))[:, :, -1].max(1)))      # what an arm lifts does not count as swinging
     return info
 def sheet_turns(S, O, Q, idx=slice(None)):
     "Joints of a net -> turn and place of its bones."
@@ -355,7 +380,7 @@ def make_motion():
     X.append(f'motion {T[-1]:.1f} s: ' + ', '.join(f'{a} at {t:g}' for t, a in MO['names'])); seen = set(); ends = MO['t']
     for nme, k, m in info:
         if k in seen and k not in ('tail', 'skirt'): continue
-        seen.add(k); E = [a for a, _ in MO['names']] + [T[-1] + 1.]; X.append(f'{nme.partition(".")[0].rstrip("0123456789")} swings away from its place by: ' + ', '.join(f'{a} {m[(T >= t) & (T < u)].max() * 17:.1f} cm' for (t, a), u in zip(MO['names'], E[1:]) if ((T >= t) & (T < u)).any()) + f'; at the end {m[-1] * 17:.1f} cm')
+        seen.add(k); E = [a for a, _ in MO['names']] + [T[-1] + 1.]; X.append(f'{nme.partition(".")[0].rstrip("0123456789")} swings away from its place by: ' + ', '.join(f'{a} {m[(T >= t) & (T < u)].max() * 17:.1f} cm' for (t, a), u in zip(MO['names'], E[1:]) if ((T >= t) & (T < u)).any()) + ('; at rest at the end' if np.ptp(m[-int(.5 * FPS * SUB):]) * 17 < .6 else f'; NOT yet at rest at the end, still moves {np.ptp(m[-int(.5 * FPS * SUB):]) * 17:.1f} cm'))
     for nme, k, m in info:
         if m[-1] > .12 and k in ('bust', 'seat'): report['warnings'].append(f'motion: {nme} still moves at the end: finish with idle(1.5)')
     has = {'bust': BUST[0] > .4, 'cape': any(q.get('cape') for q in OBJ.values()), 'hair': bool(HAIRS), 'skirt': any(q.get('tag') == 'Skirt' for q in OBJ.values()), 'tail': bool(TAILS)}
@@ -393,6 +418,9 @@ def motion_frame(name, f, follow, ang, **k):
 def seen_from_behind(ca):
     "Tells when the camera looks at her back for long."
     T = MO['T']; rel = (ca - MO['yawt'] + 180) % 360 - 180; b = np.abs(rel) > 105; i = 0
+    for (t, a), u in zip(MO['names'], [q[0] for q in MO['names'][1:]] + [T[-1]]):
+        m = (T >= t) & (T <= u)
+        if a in ('wave', 'hands_on_hips', 'look_around', 'bow') and m.any() and np.abs(np.median(rel[m])) > 62: y = MO['yawt'][m][0]; report['warnings'].append(f'motion: {a} at {t:g} s is seen from {"behind" if np.abs(np.median(rel[m])) > 115 else "the side"}, so it does not read. She stands turned to {y:.0f} degrees: camera() needs an angle between {y - 45:.0f} and {y + 45:.0f} there')
     while i < len(b):
         j = i
         while j < len(b) and b[j] == b[i]: j += 1

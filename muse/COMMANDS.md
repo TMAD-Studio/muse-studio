@@ -65,7 +65,7 @@ hood("Hood", "8fae6b")                                                          
 loose: .02 tight, .045 normal, .08 wide. drape: 0 follows every curve, 1 hangs over them. Shirts and trousers overlap: tuck a shirt in by making it end lower than the trousers begin, and write the trousers after it. Leather garments: mat="leather", loose .02-.03.
 puff: how much a sleeve billows (.06 a little, .10 loose, .16 wide); it is gathered where it ends. Without puff a sleeve is as tight as skin. With gloves, end the sleeve just inside the glove: sleeve="elbow-.55" and gloves(top="elbow-.45"). Never put a cuff band over a glove.
 A shirt under an open vest needs neck="high" or a collar band that reaches down to it, or bare skin shows between them.
-Pouches, lacing, clasps, buttons and buckles have their own commands in the next stage, Details. Do not imitate them here with band() or seam(): leave them out.
+Pouches, lacing, clasps, buttons and buckles have their own commands in the next stage, Details. Do not imitate them here with band() or seam(): leave them out. The same for epaulettes.
 A garment looks finished with a trim, a hem in a second tone or a seam. seam("Vest seam", "Torso", [(35,"chest+.2"),(28,"waist"),(35,"hip+.1")]) draws a line; make its partner with minus angles.
 
 <!-- details -->
@@ -81,14 +81,14 @@ ornament("Ankle strap buckle", "Leg", 0, "ankle+.34", (.16,.18), "buckle", metal
 lacing("Laces", "d8d0c8", top="chest-.2", bottom="waist-.1", width=.16)                      # crossed laces down the front
 armor("Knee", "Leg", "knee+.32", "knee-.28", spread=62, metal="silver", gem="d04070")        # bent plate from a height to a height, spread degrees to each side of angle
 armor("Pauldron", "Arm", "shoulder+.12", "shoulder-.55", angle=80, spread=85, layers=3, flare=.05)
+epaulettes("Epaulettes", "2e4a6b", trim="gold", fringe="gold")                              # shoulder tabs of a uniform, with button and fringe. Never band() or armor() for these; a shoulder under a small cape is left out by itself
 armor("Bracer", "Arm", "elbow-.15", "wrist+.1", angle=90, spread=75)
 piping("Hem line", "Leg", [(-180,"calf"),(-60,"calf+.1"),(0,"calf-.1"),(60,"calf+.1"),(180,"calf")], trim="silver")   # raised line through points: ONE line. Left and right are two pipings, with plus and with minus angles
 ornament("Hair clip", "Head", 60, "brow+.2", (.24,.16), "wings", metal="gold")                # Head: on the outside of the hair. band("Headband", "Head", "hairline-.05", "hairline-.15", ...) goes round it
 seam("Boot shine", "Leg", [(20,"calf+.2"),(16,"calf"),(20,"shin")], shine=True)   # painted streak of light on leather; without color= it is a lighter tone of the garment
 chain("Cloak chain", [(-.42,-.50,7.7),(0,-.80,7.35),(.42,-.50,7.7)], metal="gold")                # through points in space; spot("Torso", angle, height, off) gives such a point
 ```
-What the outfit already has (trim=, cuffs, belt buckle, cape pin, tie of the ponytail, pleats, hem) is not made a second time: read the outfit file first, and add only what is missing. Epaulettes on a jacket are cloth with a gold edge, not steel plates.
-Metals: silver, gold, brass, steel, bronze, copper, black. On Arm and Leg both sides are made. On Torso and Neck one is made; mirror=True makes the partner.
+What the outfit already has (trim=, cuffs, belt buckle, cape pin, tie of the ponytail, pleats, hem) is not made a second time: read the outfit file first, and add only what is missing. Metals: silver, gold, brass, steel, bronze, copper, black. On Arm and Leg both sides are made. On Torso and Neck one is made; mirror=True makes the partner.
 
 <!-- basic -->
 ## Basic shapes, only for what the commands above cannot do
@@ -177,6 +177,7 @@ sway(times=4, amount=1.0, pace=1.1)                # weight from hip to hip
 wave("right", times=3)
 look_around(38)
 bow(35)
+hands_on_hips(1.6)                                 # both hands on the hips, elbows out, held that long; side="left" or "right" for one. An arm under a cape for one shoulder stays down by itself. Never build this from keys(): the hands would not reach
 # your own movement on top of the move written before it: (seconds, value), starts and ends at 0 by itself
 keys("arm_forward.L", [(0,0),(.6,70),(1.4,70),(2,0)])
 keys("elbow.L", [(0,0),(.6,95),(1.4,95),(2,0)])

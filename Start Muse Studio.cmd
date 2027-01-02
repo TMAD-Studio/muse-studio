@@ -14,4 +14,4 @@ if not defined P (
   pause
   exit /b 1
 )
-start "" "%P%" app.py
+start "" "%P%" -B "..\launch_studio.py"

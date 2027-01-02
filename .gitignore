@@ -15,8 +15,11 @@
 
 # What the app keeps for itself
 /muse/.cache/
+/.runtime/
 /muse/.window/
 /muse/.working
+/pending-pro/.installed
+/source-projects/
 /muse/*.lnk
 /muse/models/
 /muse/base/masks_check.png

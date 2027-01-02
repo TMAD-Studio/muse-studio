@@ -19,7 +19,8 @@ import argparse, base64, ctypes, http.client, io, json, os, re, shutil, subproce
 
 HERE = os.path.dirname(os.path.abspath(__file__)); KIT = os.path.dirname(HERE)
 sys.path.insert(0, HERE); sys.dont_write_bytecode = True
-import rules, saves, videos
+import rules, saves, videos, studio_quality
+QUALITY=studio_quality.settings()
 SET = {**dict(review_rounds=3, retries=4, picture_side=900, show_example=True), **json.load(open(os.path.join(HERE, 'settings.json'), encoding='utf8'))}
 CHARS = os.path.join(KIT, 'characters')
 VIDEOS = os.path.join(KIT, 'video-examples'); MODELS = os.path.join(KIT, 'model-examples')
@@ -79,7 +80,8 @@ Build and look at all six views. Check: no bare skin between fringe, sides and b
 Build and look at every view. Check: each thing of the brief is there, plain to see and big enough; it grows out of the body and does not float; scales and fur end where clothes begin or run under them; both sides match; wings and tail are clear of the arms and legs. For the inside: every organ asked for is there and in its place, nothing sticks out of the body, the fluids have the right level and colour. Look closer with look, or build with the views inside, inside_side, inside_back, skeleton, muscles, head_inside. Mend, then finish."""),
  dict(name='outfit', files='parts/40_outfit.py', parts='outfit', views='front,three,back,upper,lower_three', task="""Write parts/40_outfit.py: every garment of the brief's Outfit list, from the skin outwards.
 Build, then go through the numbered list one by one: is it there, where it should start and end, in its colour, with its trim? Does skin or a lower layer come through, does an edge look cut off, does anything look plain where the brief wants more? Mend, build, look again, then finish."""),
- dict(name='details', files='parts/50_details.py', parts='details,basic', views='front,three,back,upper,lower_three', task="""Write parts/50_details.py: every item of the brief's Details list, and at least two seams or painted shines on large plain leather or cloth areas.
+ dict(name='details', files='parts/50_details.py', parts='details,basic', views='front,three,back,upper,lower_three', task="""First compare the brief's Details list with parts/40_outfit.py and the list of what stands already (both are shown below). Many items are there: trim along edges, pleats, hem bands, cuffs, the belt buckle, the pin of a cape, the tie of a ponytail. For each item decide in a word: THERE (leave it; if it is wrong, change it in parts/40_outfit.py, never lay a second one over it) or MISSING.
+Then write parts/50_details.py with the missing items only, and at least two seams or painted shines on large plain leather or cloth areas. Few, clear, well placed pieces are better than many. Each piece needs a free spot where it is seen from the front and not hidden by a cape or hair.
 Build, then check each item: is it there, on its garment, neither floating nor sunk in, big enough to be seen from the front, upright, and is the whole balanced? Mend, build, look again, then finish."""),
  dict(name='poses', files='any part file', parts='outfit,details,posing', views='raise,sit,step,pose1,pose2,pose3', task="""First write parts/55_poses.py with three own poses that show who this character is (own_pose). Then call build and look at all poses. Mend what tears, stays behind or bends though it is stiff: change its loose, its bone= or its edges. Change only what is wrong; the standing figure must stay as it was approved. Check in your own poses: the weight is over the feet, hands and arms do not go through the body, tail and wings are free. Then finish."""),
  dict(name='motion', files='parts/60_motion.py', parts='motion', views='motion', task="""Write parts/60_motion.py: how the figure moves, and what is soft on it. First the soft things: spring() for bust and seat if she has them, swing() for hair, tail, cape and skirt, whatever this character has. Tails and wings from the features stage swing by themselves; move them with wag() and flap(). Add wind() if it suits the scene. Then a little scene of 12 to 25 seconds that suits the character of the brief: moves one after the other, with calm moments between them, and lively enough (a walk, a turn, a jump or sway) to show how hair, cloth and body swing and settle. End with idle(1.5) or longer. Choose a camera().
@@ -100,7 +102,7 @@ TOOLS = [
  tool('build', 'Build all parts in Blender. Returns errors, warnings, sizes and a picture.', views='(optional) comma list of: front, side, back, three, three_back, head_front, head_side, head_three, head_back, upper, upper_three (close from neck to thighs), lower, lower_three, raise, sit, step, pose1 to pose6 (own poses), motion (pictures from the film), and with something inside: inside, inside_side, inside_back, skeleton, muscles, cutaway, trunk_inside, head_inside'),
  tool('look', 'A large close picture of one spot, from any side. Builds first, changes nothing.', angle='from where: 0 front, 90 her left, 180 back, -90 her right, -40 three-quarter', height='the middle of the picture: a place such as chest, waist-.2, knee, or a number', size='how much it shows: 1 is a head, 2 the chest, 4 half the figure', pose='(optional) raise, sit, step, pose1 to pose6, or a time in the motion in seconds, such as 4.5'),
  tool('undo', 'Bring the part files back as they were at an earlier build of this character.', build='the number of the build, as build told you'),
- tool('run', 'Run a command in Git Bash, starting in the kit folder. Rarely needed: only for what the other tools cannot do.', command='the command'),
+ tool('run', 'Run a command in Git Bash, starting in the folder of your character (parts/, brief.md); the kit is in "$KIT". Rarely needed: only for what the other tools cannot do.', command='the command'),
  tool('finish', 'The stage is done. Only after a build without errors.', summary='what was made, and what is still imperfect'),
 ]
 
@@ -126,6 +128,19 @@ def wake():
 
 def ask(messages, tools, **o):
     "One answer. If Ollama breaks off in the middle, it is asked again."
+    provider = SET.get('provider', 'ollama')
+    if provider != 'ollama':
+        import providers
+        emit('busy', text=f'Waiting for {providers.LABELS.get(provider, provider)}')
+        try:
+            reply = providers.request(provider, messages, tools, SET['timeout_minutes'] * 60)
+        except (OSError, ValueError, subprocess.SubprocessError, TypeError, AttributeError, KeyError) as e:
+            print(f'{provider}: {e}', file=sys.stderr)
+            raise SystemExit(42)
+        if reply['content']:
+            emit('delta', of='content', text=reply['content'])
+            if not EVENTS: say(reply['content'])
+        return reply, {}
     for k in range(SET['retries'] + 1):
         try: return ask_once(messages, tools, **o)
         except (OSError, http.client.HTTPException, json.JSONDecodeError, Broken) as e:
@@ -138,6 +153,7 @@ def ask_once(messages, tools, temperature=None, limit=None):
     m = {'role': 'assistant', 'content': '', 'thinking': ''}; calls = []; stat = {}; t0 = time.time(); shown = ''
     body = dict(model=SET['model'], messages=messages, **({'tools': tools} if tools else {}), stream=True, think=SET['think'], keep_alive=SET['keep_loaded'],
                 options=dict(num_ctx=SET['context'], num_predict=limit or SET['longest_answer'], temperature=SET['temperature'] if temperature is None else temperature, num_thread=SET['threads']))
+    if QUALITY['device']!='auto': body['options']['num_gpu']=0 if QUALITY['device']=='cpu' else 999
     for line in ollama('/api/chat', body, True):
         d = json.loads(line)
         if d.get('error'): raise Broken(d['error'])
@@ -205,6 +221,7 @@ def free_gb():
     class S(ctypes.Structure): _fields_ = [('len', ctypes.c_ulong), ('load', ctypes.c_ulong)] + [(k, ctypes.c_ulonglong) for k in 'tp ap tpf apf tv av ax'.split()]
     s = S(); s.len = ctypes.sizeof(S); ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)); return s.ap / 2**30
 def make_room():
+    if SET.get('provider', 'ollama') != 'ollama': return
     if free_gb() >= SET['blender_needs_gb']: return
     say(f'  only {free_gb():.1f} GB free: the model makes room for Blender'); ollama('/api/generate', dict(model=SET['model'], keep_alive=0))
     for _ in range(30):
@@ -228,14 +245,20 @@ def unread(folder):
         for n, p in models.files(MODELS):
             if n.lower() in t.lower() and models.known(c, p) is None: say(f'  reading the example model "{n}"'); models.read(c, p, paths())
     except OSError as e: say(f'  the example models could not be read: {e}')
-def blender(folder, views, save='-', fbx='', again=False):
+def blender(folder, views, save='-', fbx='', again=False,variant="clothed"):
     most = SET["blender_minutes"] * (8 if 'film' in views else 1)                          # a film of 20 seconds is 600 pictures
-    out = os.path.join(folder, 'renders'); rep = os.path.join(out, 'report.json'); os.makedirs(out, exist_ok=True)
+    if QUALITY['pro'] and fbx: most=max(most,4320)
+    args=[]
+    if QUALITY['pro']:
+        most=max(most, 2880 if 'film' in views else 240)
+        args=['-t',str(QUALITY['threads'])]
+    env={**os.environ,'MUSE_VARIANT':variant}
+    out = os.path.join(folder, 'renders' if variant=='clothed' else 'renders/'+variant); rep = os.path.join(out, 'report.json'); os.makedirs(out, exist_ok=True)
     if os.path.exists(rep): os.remove(rep)
     make_room(); unread(folder); t = time.time()
-    try: r = subprocess.run([paths(), '-b', '--factory-startup', '--python-exit-code', '1', '-P', os.path.join(HERE, 'build.py'), '--', folder, out, views, save] + ([fbx] if fbx else []), capture_output=True, text=True, encoding='utf8', errors='replace', timeout=most * 60)
+    try: r = subprocess.run([paths(), '-b', *args, '--factory-startup', '--python-exit-code', '1', '-P', os.path.join(HERE, 'build.py'), '--', folder, out, views, save] + ([fbx] if fbx else []), env=env, capture_output=True, text=True, encoding='utf8', errors='replace', timeout=most * 60)
     except subprocess.TimeoutExpired: return {'errors': [f'Blender was stopped after {most} minutes: something in the newest change takes far too long. Undo it or make it simpler.'], 'warnings': [], 'objects': [], 'pictures': []}
-    if not os.path.exists(rep) and not again: say('  Blender stopped without a result; once more'); return blender(folder, views, save, fbx, True)
+    if not os.path.exists(rep) and not again: say('  Blender stopped without a result; once more'); return blender(folder, views, save, fbx, True, variant)
     if not os.path.exists(rep): return {'errors': ['Blender stopped: ' + '\n'.join((r.stdout + r.stderr).strip().splitlines()[-12:])], 'warnings': [], 'objects': [], 'pictures': []}
     d = json.load(open(rep, encoding='utf8')); d['seconds'] = round(time.time() - t); d['pictures'] += strips(out, d.get('strips') or []); return d
 def strips(out, S):
@@ -285,6 +308,9 @@ def encode(folder, out, fps=24):
 
 def facts(d):
     L = [f'{len(d["errors"])} errors, {len(d["warnings"])} warnings, {len(d["objects"])} objects, {d.get("triangles", 0)} triangles, height z {d.get("height")}']
+    if d.get('quality'):
+        stats=d['quality']
+        L.append('Rig and mesh checks: '+json.dumps({**stats,'shapes':len(stats['shapes'])}))
     if d.get('heights'): L.append('heights: ' + ', '.join(f'{k} {v}' for k, v in d['heights'].items()))
     L += d.get('motion') or []
     if d.get('inside'): L.append('inside: ' + ', '.join(sorted({re.sub(r'[.][LR]$', '', n) for n in d['inside']}))); L += ['filled: ' + ', '.join(d['filled'])] if d.get('filled') else []
@@ -386,6 +412,11 @@ class Character:
         "The person's folder of 3D models: what can be learned and used from them at this stage. (text, pictures)"
         try:
             import models, tags; b = os.path.join(s.dir, 'brief.md'); said = ' '.join([s.st['idea'], *(s.st.get('wish') or [])] + ([read(b)] if os.path.exists(b) else [])); G = tags.load(MODELS); L = models.ranked(MODELS, said); T, P = [], []; c = os.path.join(HERE, '.cache', 'models')
+            if QUALITY['pro']:
+                anime=style(s.dir)=='anime' or (s.stage['name']=='brief' and re.search('anime|gacha|manga',said,re.I))
+                priority='hysilens|anime' if anime else 'irelia|akali|artoria|realistic'
+                L.sort(key=lambda x:(not tags.named(said,G.get(x[0],[])),not re.search(priority,x[0],re.I)))
+                L=L[:2 if QUALITY['hardware']=='compact' else 4]
             for n, p in L[:12]:
                 M = models.known(c, p)
                 if M is None: emit('busy', text=f'Reading the example model "{n}"'); make_room(); M = models.read(c, p, paths())
@@ -399,6 +430,9 @@ class Character:
     def start(s, again=False):
         "A small, fresh conversation made from the files. Also used when the old one gets too long."
         g = s.stage; look = style(s.dir, g['name']); T = [SYSTEM.replace('{style}', STYLES[look] if g['name'] != 'brief' else 'realistic, anime or cartoon figures')]
+        if QUALITY['pro']:
+            T.append(studio_quality.direction(look,s.st['idea'],QUALITY))
+            if QUALITY['topology']=='original': look='cartoon'; T.append('Use figure() for the procedural body regardless of the style. Use colour and detail to follow the desired finish.')
         if g['name'] != 'brief': T.append(guide(g, look))
         if rules.TEXT.strip(): T.append('Rules of the person you work for. They come first:\n' + rules.TEXT.strip())
         U = [f'Character: {s.name}. The idea, in the person\'s words: {s.st["idea"]}']
@@ -406,6 +440,9 @@ class Character:
         if s.st.get('report') and g['name'] not in ('brief', 'body'): U.append('The model now:\n' + s.st['report'])
         U.append(f'STAGE "{g["name"]}" (file: {g["files"]})\n{g["task"]}')
         if s.st.get('wish'): U.append('The person looked at this stage and wants this changed. Do exactly this first: ' + ' / '.join(s.st['wish']) + '\n(If brief.md says otherwise, change that line of brief.md too: the later stages read it.)')
+        if g['name'] == 'details' and '40_outfit.py' in s.parts():
+            have = [o['name'] for o in s.st.get('built') or [] if o.get('file', '') < '50' and not re.search(r'\.R$| (trim|lining|lines|stitching|edge|under|gem|sole|heel)(\.L)?$', o['name'])]
+            U.append('parts/40_outfit.py, finished in the stage before. You may change it where a detail there is wrong:\n```python\n' + read(s.dir, 'parts', '40_outfit.py') + '```' + ('\nWhat stands already: ' + ', '.join(n[:-2] if n.endswith('.L') else n for n in have) if have else ''))
         mine = [f for f in s.parts() if f'parts/{f}' in g['files']] if g['name'] != 'poses' else s.parts()
         for f in mine: U.append(f'parts/{f} as it is now:\n```python\n{read(s.dir, "parts", f)}```')
         if g['name'] == 'brief' and os.path.exists(os.path.join(s.dir, 'brief.md')): U.append('brief.md as it is now:\n' + read(s.dir, 'brief.md'))
@@ -414,6 +451,9 @@ class Character:
         if again: U.append('You have been working on this for a while. Go on from here: build, look, mend the worst fault, or finish.')
         u = {'role': 'user', 'content': '\n\n'.join(U)}
         if s.ref and SET['look_at_pictures']: u['images'] = [encoded(s.ref)]; u['content'] += '\n\nThe attached picture is the drawing to follow.' if not s.fitting() else '\n\nThe first attached picture is the drawing to follow.'
+        if SET['look_at_pictures'] and s.st.get('shape_sheet') and os.path.isfile(s.path(s.st['shape_sheet'])):
+            u.setdefault('images',[]).append(encoded(s.path(s.st['shape_sheet'])))
+            u['content']+='\nUse the additional reconstructed front, side and top views for proportions. Ignore reconstruction artifacts and prioritize the drawing.'
         for e in s.fitting(): P = e['paths'][:4 if len(s.fitting()) == 1 else 2 if e['use'] == 'look' else 3]; u['images'] = u.get('images', []) + [encoded(p, SET['picture_side']) for p in P]; u['content'] += f'\n\nThe next {len(P)} attached pictures: {videos.words(e)}' + (f' The person wrote with it: "{e["note"]}"' if e['note'] else '')
         E, more = s.shelf(); s.st['more'] = bool(more)
         for e in E: P = e['paths'][:4 if len(E) + len(s.fitting()) == 1 else 2 if e['use'] == 'look' else 3]; u['images'] = u.get('images', []) + [encoded(p, SET['picture_side']) for p in P]; u['content'] += f'\n\nThe next {len(P)} attached pictures are from the person\'s folder of examples, "{e["name"]}": {videos.words(e)} It is a help, not an order: the idea, the brief and what the person writes come first. Take over what fits them; leave it if nothing does.'
@@ -456,7 +496,7 @@ class Character:
     def t_run(s, command):
         b = bash()
         if not b: return 'Git Bash was not found.', None
-        r = subprocess.run([b, '-lc', command], cwd=KIT, capture_output=True, text=True, encoding='utf8', errors='replace', timeout=SET['command_minutes'] * 60, env={**os.environ, 'CHERE_INVOKING': '1'}); t = (r.stdout + r.stderr).strip()
+        r = subprocess.run([b, '-lc', command], cwd=s.dir, capture_output=True, text=True, encoding='utf8', errors='replace', timeout=SET['command_minutes'] * 60, env={**os.environ, 'CHERE_INVOKING': '1', 'KIT': KIT.replace(os.sep, '/')}); t = (r.stdout + r.stderr).strip()
         s.st['clean'] = False; return f'exit {r.returncode}\n' + (t if len(t) < SET['longest_result'] else t[:800] + '\n[...]\n' + t[-SET['longest_result'] + 800:]), None
     def t_build(s, views=''):
         emit('busy', text='Blender builds and takes pictures'); d = blender(s.dir, views or (s.stage['views'] if s.stage else '') or 'front,side,back,three', os.path.join(s.dir, s.name + '-now.blend')); s.st['report'] = facts(d); s.st['clean'] = bool(d['objects']) and not d['errors']; s.st['clean_build'] = [s.st['stage'], s.st.get('build', 0) + 1] if s.st['clean'] else s.st.get('clean_build'); s.st['built'] = d['objects']
@@ -493,7 +533,12 @@ class Character:
         d = blender(s.dir, ','.join(v for q in V for v in q)); F = []
         if d['errors']: return 'The build has errors: ' + '; '.join(d['errors'][:3])
         aim = os.path.join(KIT, 'cerberus', 'renders', 'whole.png'); A = []
-        if g in ('outfit', 'details') and os.path.exists(aim):
+        if QUALITY['pro'] and s.ref:
+            A=[('the approved design reference; compare shape, proportions and characteristic details',large(s.ref))]
+        elif QUALITY['pro'] and g in ('face','hair','outfit','details'):
+            _,examples=s.library()
+            A=[('style benchmark only: '+n,large(path)) for n,path in examples[:1] if os.path.isfile(path)]
+        elif g in ('outfit', 'details') and os.path.exists(aim):
             from PIL import Image
             w, h = Image.open(aim).size; A = [('another finished character, only to show how clean and rich the work should be', large(aim, (0, 0, round(w * .44), h)))]
         for q in V:
@@ -513,7 +558,7 @@ class Character:
         return [x for i, x in enumerate(F) if i + 1 not in no]
     def second_look(s):
         "After finish. True: the work goes on, because faults were found."
-        if s.stage['name'] == 'brief' or not SET['look_at_pictures'] or s.st.get('looked', 0) >= SET['review_rounds']: s.st.pop('looking', None); return False
+        if s.stage['name'] == 'brief' or not SET['look_at_pictures'] or s.st.get('looked', 0) >= (max(5,SET['review_rounds']) if QUALITY['pro'] else SET['review_rounds']): s.st.pop('looking', None); return False
         s.st['looking'] = True; s.save(); f = s.review(); s.st['looked'] = s.st.get('looked', 0) + 1; s.st.pop('looking', None); s.st.pop('last', None)
         s.chat('muse', 'Second look with fresh eyes: ' + ('these faults are left\n' + f if f else 'no faults found.'))
         if not f: s.save(); return False
@@ -531,6 +576,9 @@ class Character:
         if whole and s.st.get('kept'): s.st['kept']['upto'] = len(STAGES)                     # it was finished: untouched stages stay approved
         s.st['wish'] = said + ([change] if change not in said else []); s.st['moved'] = True; s.save(); s.todo(f'{stage}: the person said: "{" / ".join(said) or change}"'); return f'You are now at the stage "{stage}". The later work is kept and comes back afterwards.', None
     def t_finish(s, summary):
+        if QUALITY['pro'] and QUALITY['wardrobe']=='layers' and s.stage['name']=='outfit':
+            if '40_outfit.py' not in s.parts() or 'outer_layer(' not in read(s.dir,'parts','40_outfit.py'):
+                return 'Separate inner and outer clothing with outer_layer() in 40_outfit.py and rebuild.', None
         if s.stage['name'] == 'brief':
             if not os.path.exists(os.path.join(s.dir, 'brief.md')): return 'Not finished: brief.md is not there yet.', None
         elif not s.st.get('clean'): return 'Not finished: call build first and mend its errors.', None
@@ -570,6 +618,26 @@ class Character:
         if L: s.save()
 
     def go(s, steps, ask_before='nothing', refuse=None):
+        if not s.st.get('stage') and not s.ref and SET.get('checkpoint'):
+            import generation
+            emit('busy',text='Generating the local reference image')
+            try:
+                s.st['ref']=generation.generate(s.dir,s.st['idea'],SET,emit)
+                s.save()
+                s.chat('note','Local reference generated.',picture=s.st['ref'])
+            except Exception as error:
+                print(str(error),file=sys.stderr)
+                raise SystemExit(42)
+        if not s.st.get('stage') and SET.get('shape') and not s.st.get('shape_sheet'):
+            import generation
+            emit('busy',text='Reconstructing local 3D reference')
+            try:
+                s.st['shape_sheet']=generation.reconstruct(s.dir,s.ref,SET,emit)
+                s.save()
+                s.chat('note','3D reference saved in references/shape.glb',picture=s.st['shape_sheet'])
+            except Exception as error:
+                print(str(error),file=sys.stderr)
+                raise SystemExit(42)
         s.st.pop('closed', None)
         if not s.stage: say('All stages are approved. Next: python muse.py export ' + s.name + '   (or go back to a stage: python muse.py back ' + s.name + ' STAGE)'); return
         first = [] if s.st.get('waiting') else s.mail()                                                # an action that waits comes first
@@ -632,7 +700,7 @@ def new(a):
     for k in ('parts', 'renders', 'approved', 'references'): os.makedirs(os.path.join(d, k))
     ref = 'references/drawing' + os.path.splitext(a.ref)[1].lower() if a.ref else None
     if ref: shutil.copyfile(a.ref, os.path.join(d, ref))
-    write(json.dumps(dict(idea=a.idea, ref=ref, stage=0, form=2), indent=1, ensure_ascii=False), d, 'state.json'); write(f'# {a.name}\nGoal: {a.idea}\n\n', d, 'TODO.md'); say(f'Made {d}\nNext: python muse.py go {a.name}')
+    write(json.dumps(dict(idea=a.idea, ref=ref, stage=0, form=2,production={k:QUALITY[k] for k in ('quality','topology','reuse','wardrobe')}), indent=1, ensure_ascii=False), d, 'state.json'); write(f'# {a.name}\nGoal: {a.idea}\n\n', d, 'TODO.md'); say(f'Made {d}\nNext: python muse.py go {a.name}')
 def yes(a):
     c = Character(a.name)
     if not c.stage: sys.exit('Everything is approved already.')
@@ -675,8 +743,49 @@ def back(a):
     k = c.st['stage']; kept = dict(dir=os.path.relpath(old, c.dir), at=i, upto=k) if i < k else None
     c.st.update(looked=0, looking=None, warned=None, kept=kept, stage=i, done=None, messages=None, wish=None, waiting=None, was_done=None, talk=False, last=None, clean=False); c.stage = STAGES[i]; c.save(); c.todo(f'went back to {a.stage}; the later work is in {os.path.relpath(old, c.dir)}'); c.chat('note', f'Back to "{a.stage}". The later work is kept in {os.path.relpath(old, c.dir)}.'); say('Done.')
 def build(a): c = Character(a.name); c.picture = None; t, p = c.t_build(a.views or ''); c.save(); c.chat('tool', t, name='build', args={}, picture=c.picture); say(t); say(p or 'no picture')
+def wardrobe(c,d):
+    if not QUALITY['pro'] or QUALITY['wardrobe']!='layers': return []
+    import tempfile
+    if d['errors']: raise ValueError('Fix the master before generating the wardrobe.')
+    previous=set(d['wardrobe'])
+    files=[]
+    with tempfile.TemporaryDirectory(dir=c.dir,prefix='.wardrobe-') as tmp:
+        for v in ('inner','base'):
+            stem=c.name+'-'+v
+            result=blender(c.dir,'',os.path.join(tmp,stem+'.blend'),os.path.join(tmp,stem+'.fbx'),variant=v)
+            if result['errors']: raise ValueError('; '.join(result['errors']))
+            if not set(result['wardrobe']) < previous or v=='inner' and not result['wardrobe']:
+                raise ValueError('Separate wearable inner and outer garments with outer_layer() before export.')
+            if result['quality']['bones']!=d['quality']['bones']:
+                say('Wardrobe accessory bones differ. Check the audit before sharing animation.')
+            previous=set(result['wardrobe'])
+            files+= [stem+'.blend',stem+'.fbx']
+        for item in os.listdir(tmp):
+            src=os.path.join(tmp,item)
+            if os.path.isdir(src): shutil.copytree(src,os.path.join(c.dir,item),dirs_exist_ok=True)
+            else: os.replace(src,os.path.join(c.dir,item))
+    return files
+
 def export(a):
-    c = Character(a.name); point(c.dir, 'Before the new finished files', files=True) if saves.finished(c.dir) else None; b, f = (os.path.join(c.dir, a.name + e) for e in ('.blend', '.fbx')); d = blender(c.dir, 'front,film', b, f); say(facts(d)); m = encode(c.dir, os.path.join(c.dir, a.name + '.mp4'), d.get('fps', 24)); q = film_inside(c); [say(x, 'written' if x and os.path.exists(x) else 'MISSING') for x in (b, f, m)]; point(c.dir, 'With the finished files', files=True); c.chat('files', 'The finished files are ready.', files=[os.path.basename(x) for x in (b, f, m, q) if x and os.path.exists(x)])
+    c = Character(a.name); point(c.dir, 'Before the new finished files', files=True) if saves.finished(c.dir) else None; b, f = (os.path.join(c.dir, a.name + e) for e in ('.blend', '.fbx')); d = blender(c.dir, 'front,film', b, f); say(facts(d))
+    if QUALITY['pro'] and d['errors']: sys.exit('Export failed: '+str(d['errors']))
+    try: extras=wardrobe(c,d)
+    except ValueError as e: sys.exit(str(e))
+    if QUALITY['pro']:
+        from pathlib import Path
+        for suffix in (('','-inner','-base') if extras else ('',)):
+            audit=Path(c.dir)/(a.name+suffix+'.audit.json')
+            if not audit.is_file(): continue
+            record=json.loads(audit.read_text(encoding='utf8'))
+            extensions=['.audit.json']
+            if record.get('vrm'): extensions.append('.vrm')
+            if record.get('lod'): extensions.append('.lod.fbx')
+            if record.get('glb'): extensions.append('.glb')
+            if record.get('quad_file'): extensions.append('.retopo.blend')
+            extras.extend(a.name+suffix+ext for ext in extensions if (audit.parent/(a.name+suffix+ext)).is_file())
+        if QUALITY['target'] in ('vrchat','all') and os.path.isfile(os.path.join(c.dir,'Editor','MuseAvatar.cs')):
+            extras.append('Editor/MuseAvatar.cs')
+    m = encode(c.dir, os.path.join(c.dir, a.name + '.mp4'), d.get('fps', 24)); q = film_inside(c); [say(x, 'written' if x and os.path.exists(x) else 'MISSING') for x in (b, f, m)]; point(c.dir, 'With the finished files', files=True); c.chat('files', 'The finished files are ready.', files=[os.path.basename(x) for x in (b, f, m, q) if x and os.path.exists(x)]+extras)
 def accept(a):
     "A stage that does not come to an end: its newest build without errors is taken."
     c = Character(a.name); k = c.st.get('clean_build'); d = k and os.path.join(c.dir, 'old', 'builds', str(k[1]))
@@ -745,6 +854,8 @@ if __name__ == '__main__':
     older()
     for k in ('yes', 'film', 'export', 'auto', 'accept'): q.add_parser(k).add_argument('name')
     q.add_parser('status'); a = p.parse_args(); EVENTS = a.events
+    if getattr(a,'name',None) and a.what!='new' and re.fullmatch(r'[\w-]+',a.name):
+        QUALITY=studio_quality.settings(os.path.join(CHARS,a.name))
     if a.what in ('go', 'build', 'film', 'export', 'back', 'yes', 'no', 'auto', 'accept') and not lock(a.name): sys.exit(f'"{lock()}" is being worked on in another window. Wait until it stops: there is only memory for one at a time.')
     try: Character(a.name).go(a.steps, a.ask, a.refuse) if a.what == 'go' else dict(tell=tell, back=back, new=new, yes=yes, no=no, build=build, export=export, film=film, auto=auto, accept=accept, status=status, save=save, points=points, restore=restore, forget=forget, close=close, reopen=reopen, unsend=unsend)[a.what](a)
     except KeyboardInterrupt: say('\nStopped. "go" continues from the last finished step.')

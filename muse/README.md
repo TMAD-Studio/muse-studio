@@ -1,8 +1,24 @@
 # Muse Studio
 
-Your local Muse model builds Blender characters, stage by stage. Nothing leaves this computer, and it works without internet.
+Muse Studio builds Blender characters stage by stage. Local Muse is the default and can work offline.
 
-**Start it** with the "Muse Studio" shortcut (or `python app.py` in this folder). It starts Ollama if needed.
+**Start it** with the "Muse Studio" shortcut (or `python app.py` in this folder).
+
+## Choose an AI provider
+
+Open **Settings and rules → AI provider**, choose a provider and save. Finish or stop active work first. The setting applies to all characters from the next job, including chat, modelling, second looks and automatic jobs.
+
+- **Local Muse** uses the saved Ollama model. Switching providers preserves this choice.
+- **Codex** and **Claude** use their installed command-line clients and default models. Use **Sign in** if needed. The client may require a separate login from its desktop app. Each step returns a complete answer or a Muse action. Muse runs actions through its usual rules and approval controls.
+
+Online calls may include earlier conversation, character code, automatically selected examples, reference images, renders and tool output. Each step, including reviews, uses your allowance. Choose local Muse for offline work.
+
+Muse requires a personal subscription login for online requests. It omits API keys from the client environment and stops on a failed check or provider error. It never retries with another billing method.
+
+- **Codex** checks the ChatGPT login, remaining limits and credit balance before each request. A positive or unverifiable credit balance blocks the request even when some included usage remains. Keep automatic reload off.
+- **Claude** requires a Claude.ai login. Disable usage credits under **Claude Settings → Usage**, then confirm this in Muse settings each time Muse starts. The CLI cannot verify that switch. Keep credits disabled and restart Muse if you change accounts.
+
+These checks cannot control provider-side billing changes during a request. Muse does not change your account settings.
 
 ## How a character is made
 1. **New character**: a name, a description and, if you have one, a drawing.
@@ -37,7 +53,7 @@ The brief says which it is, under "Style"; change it there or write it to Muse.
 - **Look**: outfit, body, details. Muse sees up to 4 clear moments. Choose a part that shows the thing from several sides.
 - **Movement**: animation and physics. Muse sees 12 moments, evenly apart, with their times. Choose 1 to 4 seconds for the swing of hair, cloth or soft parts, up to 8 for a whole move.
 
-"Show what Muse will see" shows exactly those pictures before you attach them. Then write what Muse should take from it. Up to three examples go with one message. Muse writes what it takes from them into the brief, and sees them again when it starts a stage they fit. It sees still pictures, not the video: it can follow poses, order and timing, but it cannot copy a movement exactly. Everything stays on this computer, in `references/` of the character.
+"Show what Muse will see" shows exactly those pictures before you attach them. Then write what Muse should take from it. Up to three examples go with one message. Muse writes what it takes from them into the brief, and sees them again when it starts a stage they fit. It sees still pictures, not the video: it can follow poses, order and timing, but it cannot copy a movement exactly. Videos stay in the character's `references/` folder. Online providers can receive the selected frames.
 
 **The folder `video-examples`** (beside `muse`) is for videos Muse should use without being told, for every character: `look` for outfits, bodies, faces, hair and details, `movement` for animation and physics. Name them by what they show; `READ ME.txt` in the folder explains the rest. At the start of a stage Muse gets the one or two that fit best and can ask for others by name.
 

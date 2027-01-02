@@ -304,15 +304,35 @@ exec(compile(open(os.path.join(HERE, 'insides.py'), encoding='utf8').read(), 'in
 exec(compile(open(os.path.join(HERE, 'real.py'), encoding='utf8').read(), 'real.py', 'exec'))
 exec(compile(open(os.path.join(HERE, 'pieces.py'), encoding='utf8').read(), 'pieces.py', 'exec'))
 exec(compile(open(os.path.join(HERE, 'anime.py'), encoding='utf8').read(), 'anime.py', 'exec'))
+from studio_quality import settings as quality_settings
+QUALITY=quality_settings(CHAR)
+VARIANT=os.environ.get('MUSE_VARIANT','clothed') if QUALITY['pro'] else 'clothed'
+if QUALITY['pro']:
+    exec(compile(open(os.path.join(HERE,'professional.py'),encoding='utf8').read(),'professional.py','exec'))
+else:
+    class OuterDone(Exception): pass
 for f in sorted(glob.glob(os.path.join(CHAR, 'parts', '*.py'))):
+    if VARIANT=='base' and os.path.basename(f) in ('40_outfit.py','50_details.py'): continue
+    if VARIANT=='inner' and os.path.basename(f)=='50_details.py' and 'outer_layer(' not in open(f,encoding='utf8').read(): continue
     CUR['file'] = os.path.basename(f)
     try: exec(compile(open(f, encoding='utf8').read(), CUR['file'], 'exec'), dict(API))
+    except OuterDone: pass
     except Exception as e:
         ln = [t.lineno for t in traceback.extract_tb(e.__traceback__) if t.filename == CUR['file']] or [getattr(e, 'lineno', '?')]
         report['errors'].append(f'{CUR["file"]}, line {ln[-1]}: {type(e).__name__}: {e}'.replace('PartError: ', ''))
 
 # ---------- skin under clothes draws in a little, so that it does not come through when a joint bends
 finish_face(); settle()
+if VARIANT!='clothed' or (QUALITY['pro'] and REAL.get('on') and not any(q.get('part')=='40_outfit.py' for q in OBJ.values())):
+    # Keep exposed adult wardrobe exports illustrative. No photoreal skin or skin maps.
+    graphic = _toonmat('Illustrated skin', edge=(.98,.76,.62), shade=(.65,.41,.39),rim=0).m
+    for item in OBJ.values():
+        for slot in item['o'].material_slots:
+            if slot.material and slot.material.name.lower().startswith(('real skin','real face','skin')):
+                slot.material=graphic
+if QUALITY['pro']:
+    facial_channels()
+    report['wardrobe'] = {n:q.get('part') for n,q in OBJ.items() if q.get('part') in ('40_outfit.py','50_details.py')}
 if 'Body' in OBJ and COVER:
     q = OBJ['Body']; me = q['o'].data; me.update(); N = [v.normal.copy() for v in me.vertices]
     for v, n, tg in zip(me.vertices, N, q['tags']):
@@ -416,6 +436,18 @@ report['triangles'] = int(sum(len(p.vertices) - 2 for q in OBJ.values() for p in
 
 # ---------- skeleton and weights
 rig = None; CAPES = []
+if QUALITY['pro'] and MO['on'] and 'Body' in OBJ and LAND:
+    for region,amount in [('belly',.22),('thighs',.18),('arms',.14),('seat',.32)]:
+        if region not in MO['spring']: spring(region,amount=amount)
+    if BUST[0]>.4 and 'bust' not in MO['spring']: spring('bust',amount=.35)
+    if HAIRS and 'hair' not in MO['swing']: swing('hair',amount=.7)
+    if any(q.get('cape') for q in OBJ.values()) and 'cape' not in MO['swing']: swing('cape')
+    if any(q.get('tag')=='Skirt' for q in OBJ.values()) and 'skirt' not in MO['swing']: swing('skirt')
+if QUALITY['pro'] and QUALITY['dynamics']!='standard':
+    damp,gain=(.68,.7) if QUALITY['dynamics']=='stable' else (1.15,1.18)
+    for group in (MO['spring'],MO['swing']):
+        for key,(speed,settle,amount) in group.items():
+            group[key]=(speed,max(.2,min(3,settle*damp)),min(2,amount*gain))
 if MO['on'] or MO['spring'] or MO['swing']: soft_places(); sheets(); torso_shape()
 if JOINTS:
     ad = bpy.data.armatures.new('Rig'); rig = bpy.data.objects.new('Rig', ad); sc.collection.objects.link(rig); bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT')
@@ -506,6 +538,9 @@ if JOINTS:
             for x in np.unique(r):
                 if x > 0: g.add([int(i) for i in np.nonzero(r == x)[0]], float(x), 'REPLACE')
         md = o.modifiers.new('Rig', 'ARMATURE'); md.object = rig; o.modifiers.move(len(o.modifiers) - 1, 0)
+        if QUALITY['pro'] and QUALITY['anatomy']=='adaptive':
+            md.use_deform_preserve_volume=True
+            correct_bends(o,rig)
 
 if rig and IN: inside_weights()
 def pose(p):
@@ -541,6 +576,7 @@ sc.view_settings.view_transform = 'AgX' if REAL.get('on') else 'Standard'; sc.re
 TOP = max(10.2, report.get('height', [0, 10])[1])
 _X = np.concatenate([q['V'] for q in OBJ.values()]) if OBJ else np.zeros((1, 3)); WIDE = max(5.6, 2 * float(np.hypot(_X[:, 0], _X[:, 1]).max()) + .4)
 def shot(name, ang, p='', el=0, c=None, wide=None, tall=None, px=80):
+    if QUALITY['pro'] and not name.startswith('film'): px*=QUALITY['scale']
     c = c or (0, 0, TOP / 2 - .05); tall = tall or TOP + .6; wide = wide or WIDE; pose(p); turn_face(ang); a, e = math.radians(ang), math.radians(el); d = Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e))); cam.location = Vector(c) + d * 30; cam.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler(); cam.data.ortho_scale = max(wide, tall)
     so.rotation_euler = (-(Matrix.Rotation(a + math.radians(-32), 3, 'Z') @ Vector((0, -1, .95)))).to_track_quat('-Z', 'Y').to_euler(); real_light(a)
     sc.render.resolution_x = round(wide * px); sc.render.resolution_y = round(tall * px); f = os.path.join(OUTDIR, name + '.png'); sc.render.filepath = f; bpy.ops.render.render(write_still=True); report['pictures'].append(name)
@@ -569,6 +605,7 @@ def still_film():
     report['film'] = 168
 
 if MO['on'] and rig: make_motion()
+if QUALITY['pro'] and MO['on'] and rig: animate_face()
 for v in VIEWS:
     if v.startswith('look:'):                                                            # one spot, large
         _, a_, h_, w_, p_ = v.split(':'); w_ = float(w_)
@@ -607,14 +644,26 @@ for v in VIEWS:
     shot(v, *S[v], **(head if v.startswith('head_') else dict(c=(0, 0, 6.6), wide=4.2, tall=4.2, px=190) if v.startswith('upper') else dict(c=(0, 0, 2.7), wide=3.8, tall=5.8, px=140) if v.startswith('lower') else dict(wide=7.4) if v in ('raise_', 'sit', 'step') else {}))
 pose(''); turn_face(0)
 if MO['on'] and rig: rig.animation_data.action = MO['act']; sc.frame_set(1)
+if QUALITY['pro']:
+    inspect_rig()
+    if SAVE: controls(rig)
+if SAVE and QUALITY['pro'] and FBX:
+    for image in bpy.data.images:
+        if image.users and image.source=='FILE' and not image.packed_file:
+            try: image.pack()
+            except RuntimeError: report['warnings'].append('Could not pack '+image.name)
 if SAVE: bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(SAVE))
 turn_face(0)
-if FBX and not REAL.get('on'):
+if FBX and not QUALITY['pro'] and not REAL.get('on'):
     for q in OBJ.values():
         if q['o'].data.shape_keys: q['o'].shape_key_clear()                                  # the shapes per view are for pictures
+if FBX and QUALITY['pro'] and QUALITY['target'] in ('game','vrchat','all'): game_weights()
 if FBX and REAL.get('on'): real_export(FBX)
-DRAWN = not REAL.get('on') and (REAL.get('anime') or any('pic_node' in m for m in bpy.data.materials))
+DRAWN = not REAL.get('on') and (QUALITY['pro'] or REAL.get('anime') or any('pic_node' in m for m in bpy.data.materials))
 if FBX and DRAWN: drawn_export()
-if FBX: bpy.ops.export_scene.fbx(filepath=os.path.abspath(FBX), object_types={'ARMATURE', 'MESH'}, use_mesh_modifiers=True, add_leaf_bones=False, **(dict(path_mode='COPY', embed_textures=True) if REAL.get('on') or DRAWN else {}))
+if FBX: bpy.ops.export_scene.fbx(filepath=os.path.abspath(FBX), object_types={'ARMATURE', 'MESH'}, use_mesh_modifiers=not QUALITY["pro"], add_leaf_bones=False, **(dict(path_mode='COPY', embed_textures=True) if REAL.get('on') or DRAWN else {}))
+if FBX and QUALITY['pro']:
+    import export_check
+    export_check.verify(FBX, report, QUALITY)
 json.dump(report, open(os.path.join(OUTDIR, 'report.json'), 'w', encoding='utf8'), indent=1)
 print('BUILT', len(OBJ), 'objects', len(report['errors']), 'errors')

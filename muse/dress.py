@@ -80,7 +80,7 @@ def _place(m, name, mat, bone='auto', at=None, mirror=False, outline=.007, where
     "Like _finish, and it keeps the exact shading of carved metal."
     _need(mat in MATS, f'mat must be one of {", ".join(MATS)}'); made = []
     for L, s in ((('.L', 1), ('.R', -1)) if mirror else (('', 1),)):
-        n = name + L; _need(n not in OBJ, f'the name {n!r} is already used'); q = M(); f_ = lambda P: np.asarray(P, float).reshape(-1, 3) * (s, 1, 1)
+        n = name + L; _need(n not in OBJ, f'the name {n!r} is already used in {OBJ[n]["part"] if n in OBJ else ""}: that piece stands already. Leave this one out, or change it there'); q = M(); f_ = lambda P: np.asarray(P, float).reshape(-1, 3) * (s, 1, 1)
         q.v = [tuple(p) for p in f_(m.v)]; q.f = [tuple(f) if s > 0 else tuple(f[::-1]) for f in m.f]; q.c = list(m.c); q.w = list(m.w)
         if hasattr(m, 'ln'): q.f = list(m.f); q.ln = [(a, b, f_(c).reshape(np.shape(c))) for a, b, c in m.ln]; q.own = m.own; q.flip = s < 0
         if hasattr(m, 'shell'): k = m.shell; q.shell = M(); q.shell.v = [tuple(p) for p in f_(k.v)]; q.shell.f = [f if s > 0 else f[::-1] for f in k.f]; q.shell.c = list(k.c); q.shell.w = list(k.w)
@@ -211,7 +211,7 @@ def _over(b0):
     return old
 def shirt(name, color, neck='round', bottom='hip', sleeve='wrist', loose=.03, drape=.5, folds=1., mat='cloth', trim=None, trim_width=.022, hem=None, open_=0, puff=0):
     "A top grown from the body: tunic, shirt, bodice, corset, jacket. neck: high, round, v, deep, square, strapless, a height or [(angle, height), ...]. sleeve: where the sleeves end, or None. open_: how wide it stands open down the front, one number or (at the neck, at the hem). puff: how much the sleeves billow."
-    _need(name not in OBJ, f'the name {name!r} is already used'); e = _NECK[neck]() if isinstance(neck, str) and neck in _NECK else neck; R = [_cut(e, 'Torso', 1), _cut(bottom, 'All', -1)]; parts = ['Torso', 'Neck', 'Leg']
+    _need(name not in OBJ, f'the name {name!r} is already used in {OBJ[name]["part"] if name in OBJ else ""}: that piece stands already. Leave this one out, or change it there'); e = _NECK[neck]() if isinstance(neck, str) and neck in _NECK else neck; R = [_cut(e, 'Torso', 1), _cut(bottom, 'All', -1)]; parts = ['Torso', 'Neck', 'Leg']
     if sleeve is not None: parts.append('Arm'); R.append(_cut(sleeve, 'Arm', -1)); R.append((('Arm',), _cut(e, 'Torso', 1)[1], lambda P: P))
     else:
         x0 = float(FIG['sh'][0]) - .10; z0 = float(FIG['zt'](300))
@@ -268,10 +268,10 @@ def _sheet(name, G, K, mat, bone, closed, lining=None, thick=.016, trim=None, tr
             if len(lp) < 90:
                 for _ in range(8): P_[lp] = .5 * P_[lp] + .25 * (np.roll(P_[lp], 1, 0) + np.roll(P_[lp], -1, 0))
         G = P_.reshape(G.shape); m.v = [tuple(p) for p in P_]
-    N = np.cross(np.gradient(G, axis=1), np.gradient(G, axis=0)); N /= np.linalg.norm(N, axis=2)[..., None] + 1e-9; N *= -1 if (N * ((G - G.mean((0, 1))) * (1, 1, 0))).sum() < 0 else 1
+    N = np.cross(np.gradient(G, axis=1), np.gradient(G, axis=0)); N /= np.linalg.norm(N, axis=2)[..., None] + 1e-9; in_ = (N * ((G - G.mean((0, 1))) * (1, 1, 0))).sum() < 0; N *= -1 if in_ else 1
     if lining: k = M(); k.v = [tuple(p) for p in (G - N * thick).reshape(-1, 3)]; k.f = [f[::-1] for f in F]; k.c = [tuple(np.array(_col(lining)) * (1 if True else 1))] * len(k.v); k.w = [1.] * len(k.v); _place(k, name + ' lining', mat, bone, None, False, 0)
     _place(m, name, mat, bone, None, False, outline, thick=0 if lining else thick)
-    if trim: _edges(name, (G + N * .004).reshape(-1, 3), F, trim, trim_width)
+    if trim: _edges(name, (G + N * .004).reshape(-1, 3), [f[::-1] for f in F] if in_ else F, trim, trim_width)
     for q in (name, name + ' lining', name + ' trim'):
         if q in OBJ: OBJ[q].pop('like', None); OBJ[q]['bone'] = bone; OBJ[q]['cape' if tag is None else 'tag'] = 1 if tag is None else tag
     return N
@@ -354,6 +354,7 @@ def hood(name, color, up=False, lining=None, mat='cloth', trim=None, size=1.0, t
     G = np.array(G); f = [(i * n + j, i * n + (j + 1) % n, ((i + 1) % 40) * n + (j + 1) % n, ((i + 1) % 40) * n + j) for i in range(40) for j in range(n)]; m.add(G.reshape(-1, 3), f, np.array(K).reshape(-1, 3)); _place(m, name, mat, 'chest', None, False, .010)
 def band(name, on, top, bottom, color, loose=.03, mat='leather', bone='auto', mirror=None, trim=None, trim_width=.02, thick=.02, drape=.3, folds=0):
     "A closed band round Torso, Arm, Leg or Neck between two heights: belt, sash, cuff, collar. top and bottom may be [(angle, height), ...]. loose: one number or [top, bottom]."
+    if 'epaul' in name.lower(): report['warnings'].append(f'{name}: a band looks like two bare lines round the arm there. Take it out and use epaulettes("{name}", "{color}")')
     if on == 'Head' and bone == 'auto': bone = 'head'
     mirror = on in ('Arm', 'Leg') if mirror is None else mirror; n = 140; A = np.linspace(0, 360, n, endpoint=False); T, B = _poly(top, A), _poly(bottom, A); _need((T > B).all(), 'top must be higher than bottom'); lo_, hi_ = _span(on); _need(T.max() <= hi_ + .12 and B.min() >= lo_ - .12, f'{name}: {on} reaches only from {lo_:.2f} to {hi_:.2f}, this band lies outside it and would float'); L = np.array(loose, float).ravel(); H = max(8, int((T - B).max() / .025)); G = []; c = _col(color); g = _rg(name).uniform(0, 6.28); K = []
     for t in np.linspace(0, 1, H): l = np.interp(t, np.linspace(0, 1, len(L)), L); w = np.sin(t * 11 + 2.2 * np.sin(np.radians(A) * 2 + g) + g) * folds * .02 * math.sin(math.pi * t); G.append(spot(on, A, T + (B - T) * t, l + w, drape)); K.append(np.tile(c * (.80 + .20 * sm(min(t, 1 - t) / .12)), (n, 1)))
@@ -464,6 +465,30 @@ def ornament(name, on, angle, height, size, style='shield', metal='silver', plat
 def jewel(name, on, angle, height, size, color, metal='silver', mirror=None, bone='auto', lift=.012):
     "One cut stone in a metal setting."
     ornament(name, on, angle, height, size, 'round', metal=metal, gem=color, mirror=mirror, bone=bone, lift=lift)
+def epaulettes(name, color, trim='gold', fringe='gold', length=.46, width=.34, mat='cloth', button='gold', side=None):
+    "Shoulder tabs of a uniform: cloth with an edge, a button at the neck side and a fringe at the outer end. fringe=None: without. A shoulder under a small cape is left out."
+    _need(.2 <= length <= .8 and .15 <= width <= .6, 'length is .2 to .8 and width .15 to .6'); _need(side in (None, 'left', 'right'), "side is 'left', 'right' or None for both"); under = {q['over'] for q in OBJ.values() if q.get('over')}; V, F = [], []
+    for n, q in OBJ.items():
+        if 'src' in q or n == 'Body': k = len(V); me = q['o'].data; V += [v.co.copy() for v in me.vertices]; F += [tuple(i + k for i in p.vertices) for p in me.polygons]
+    T = BVHTree.FromPolygons(V, F); sh = np.array(FIG['sh'], float); made = 0
+    for L, s in (('.L', 1), ('.R', -1)):
+        if L in under or (side and (side == 'left') != (s > 0)): continue
+        made += 1; x1 = sh[0] + .10; U_ = np.linspace(0, 1, 34); W_ = np.linspace(-1, 1, 17); half = width / 2 * np.where(U_ > .72, np.sqrt(np.maximum(1 - ((U_ - .72) / .285) ** 2, 0)), 1); half = np.maximum(half * (.82 + .18 * U_), .012); G = np.zeros((34, 17, 3))
+        for i, u in enumerate(U_):
+            for j, w in enumerate(W_):
+                x, y = x1 - length * (1 - u), sh[1] + .02 + half[i] * w; h = T.ray_cast(Vector((s * x, y, LAND['chin'])), Vector((0, 0, -1)), 3); G[i, j] = (x, y, h[0].z if h[0] is not None else np.nan)
+        z = G[..., 2]; _need(np.isfinite(z).mean() > .7, f'{name}: there is no shoulder to lie on'); z[~np.isfinite(z)] = np.nanmin(z); base = z.copy()
+        for _ in range(30): Q = np.pad(z, 1, 'edge'); z = np.maximum(.25 * (Q[2:, 1:-1] + Q[:-2, 1:-1] + Q[1:-1, 2:] + Q[1:-1, :-2]), base)
+        G[..., 2] = z + .035; N = np.cross(np.gradient(G, axis=0), np.gradient(G, axis=1)); N /= np.linalg.norm(N, axis=2)[..., None] + 1e-9; N *= np.sign(N[..., 2:3]); flip = np.array((s, 1, 1)); c = _col(color); m = M(); P_ = G * flip; m.grid(P_ if s < 0 else P_[:, ::-1], np.tile(c, (34, 17, 1)), closed=False, caps=False); _place(m, name + L, mat, 'auto', None, False, .008, thick=.03); OBJ[name + L]['tag'] = 'Torso'
+        rim = np.vstack([G[:, 0], G[-1, 1:-1], G[::-1, -1], G[0, -2:0:-1]]); rn = np.vstack([N[:, 0], N[-1, 1:-1], N[::-1, -1], N[0, -2:0:-1]]); mt, col, st = _trimkind(trim); k = M(); _ridge((rim + rn * .006) * flip, rn * flip, .022, .02, col, k, True, st); _place(k, name + ' edge' + L, mt, 'auto', None, False, .006); OBJ[name + ' edge' + L]['tag'] = 'Torso'
+        if button: p = G[5, 8]; mt, col, _ = _trimkind(button); k = M(); a = np.linspace(0, TAU, 18, endpoint=False); k.grid([(p + np.stack([.045 * r * np.cos(a), .045 * r * np.sin(a), np.full(18, .012 + .03 * h)], 1)) * flip for r, h in ((1.0, -.5), (1, .1), (.85, .5), (.5, .85), (.08, 1))][::s], col, caps=False); _place(k, name + ' button' + L, mt, 'auto', None, False, .005); OBJ[name + ' button' + L]['tag'] = 'Torso'
+        if fringe:
+            mt, col, _ = _trimkind(fringe); k = M(); o = [i for i in range(len(rim)) if rim[i, 0] > x1 - length * .30]; R_ = crom(rim[o], 26); a = np.linspace(0, TAU, 7, endpoint=False); mid = np.array((x1 - length * .30, sh[1] + .02))
+            for i, p in enumerate(R_):
+                d = p[:2] - mid; d /= np.linalg.norm(d) + 1e-9; l = .19 + .012 * math.sin(i * 2.4); C_ = [p + np.array((d[0] * .05 * math.sin(t * 1.6), d[1] * .05 * math.sin(t * 1.6), -l * t)) for t in np.linspace(0, 1, 6)]
+                k.grid([(q + np.stack([r * np.cos(a), r * np.sin(a), 0 * a], 1)) * flip for q, r in zip(C_, (.014, .016, .016, .017, .017, .010))][::s], col * (.88 + .12 * (i % 2)), caps=True)
+            _place(k, name + ' fringe' + L, mt, 'auto', None, False, .004); OBJ[name + ' fringe' + L]['tag'] = 'Torso'
+    _need(made, f'{name}: this shoulder lies under the cape')
 def armor(name, on, top, bottom, angle=0, spread=70, metal='silver', plate_=None, ridge=True, layers=1, lift=.03, flare=.02, gem=None, inlay=None, rich=True, mirror=None, point=.12, bone='auto'):
     "Bent armour plates over a part: bracer, greave, pauldron, breastplate, tassets. spread: degrees to each side of angle. point: how far the ends run into a point. layers: plates that overlap from top to bottom."
     _need(5 <= spread <= 120, f'{name}: spread is 5 to 120 degrees to each side. A strap or ring that goes all the way round is a band(...), with ornament(..., "buckle") as its buckle')
@@ -638,5 +663,5 @@ def settle():
     names = {MATS[k].name for k in _PAINTED}; K_['painted']([q['o'] for q in OBJ.values() if q['o'].data.materials and q['o'].data.materials[0].name in names])
     if 'Head' in OBJ and HAIR: pass
 def wear(name, on, top, bottom, color, loose=.03, mat='cloth', mirror=None, trim=None, folds=0, **k): return band(name, on, top, bottom, color, loose=loose, mat=mat, mirror=mirror, trim=trim, folds=folds)
-API.update(shirt=shirt, trousers=trousers, sleeves=sleeves, stockings=stockings, boots=boots, gloves=gloves, skirt=skirt, cape=cape, hood=hood, band=band, belt=belt, wear=wear, piping=piping, strap=strap, seam=seam, lacing=lacing, chain=chain, ornament=ornament, jewel=jewel, armor=armor, pouch=pouch, hair_cap=hair_cap, locks=locks, fringe=fringe, tail=tail, ears=ears, spot=lambda on, angle, height, off=0: tuple(float(v) for v in spot(on, angle, _h(height), off)))
+API.update(shirt=shirt, trousers=trousers, sleeves=sleeves, stockings=stockings, boots=boots, gloves=gloves, skirt=skirt, cape=cape, hood=hood, band=band, belt=belt, wear=wear, piping=piping, strap=strap, seam=seam, lacing=lacing, chain=chain, ornament=ornament, jewel=jewel, armor=armor, epaulettes=epaulettes, pouch=pouch, hair_cap=hair_cap, locks=locks, fringe=fringe, tail=tail, ears=ears, spot=lambda on, angle, height, off=0: tuple(float(v) for v in spot(on, angle, _h(height), off)))
 API.pop('skeleton', None)
